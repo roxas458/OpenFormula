@@ -1327,7 +1327,7 @@ void main(){
  float wet=0.;
  if(uWet>.01&&(m==1||m==3||m==15||m==4||m==2)){float basin=noise(vW.xz*.09)+.25*noise(vW.xz*.41)-.1;float pud=smoothstep(.95-uWet*.65,1.08-uWet*.65,basin)*smoothstep(.08,.35,uWet);alb*=mix(1.,mix(.72,.42,pud),uWet);
    if(m==2||m==4)gloss=mix(gloss,.15,uWet);else{gloss=mix(gloss,mix(.55,.98,pud),uWet);wet=max(uWet,pud);}}
- float ndl=max(dot(N,uSun),0.);float sh=(ndl>0.&&uShadowOn>.5)?shadowAt():1.;
+ float ndl=max(dot(N,uSun),0.);float sh=(ndl>0.&&uShadowOn>.5)?shadowAt():1.;if(uClouds>.05&&uNight<.5)sh*=1.-.55*uClouds*smoothstep(.35,.7,noise(vW.xz*.003+vec2(uTime*.012,uTime*.006)));
  vec3 col=alb*(mix(uAmbG,uAmbS,N.y*.5+.5)+uSunCol*ndl*sh);
  if(uNight>.5){col*=.82+.34*smoothstep(-.4,1.,sin(vW.x*.14)*sin(vW.z*.14));col+=alb*(vec3(.55,.08,.45)*noise(vW.xz*.018)+vec3(.05,.35,.6)*noise(vW.zx*.015+5.))*.22;}
  col+=alb*emis;
@@ -1349,7 +1349,7 @@ void main(){vec4 p=uInvVP*vec4(vUV*2.-1.,1.,1.);vec3 d=normalize(p.xyz/p.w-uCam)
  if(uStars>0.&&d.y>0.){vec2 q=vec2(atan(d.x,d.z)*190.,d.y*240.);c+=vec3(.8,.85,1.)*step(.99,hash(floor(q)))*smoothstep(.45,0.,length(fract(q)-.5))*smoothstep(.05,.3,d.y)*1.7;
    c=mix(c,vec3(1.3,1.35,1.5),smoothstep(.99952,.99966,dot(d,normalize(vec3(-.5,.36,-.75)))));}
  if(uClouds>0.&&d.y>0.){vec2 q=d.xz/(d.y+.09)*1.25+vec2(uTime*.006,0.);float n=fbm(q);float cov=smoothstep(.66-uClouds*.34,.96-uClouds*.18,n);
-   float n2=fbm(q*1.1+uSun.xz*.2);vec3 lit=mix(uHorizon*.95+uSunCol*.2,uZenith*.55+uHorizon*.5,clamp((n2-.36)*2.4,0.,1.));c=mix(c,lit,cov*smoothstep(0.,.14,d.y));}
+   float n2=fbm(q*1.1+uSun.xz*.2);cov=clamp(cov*.8+smoothstep(.48,.75,noise(q*.7+vec2(uTime*.008,2.)))*uClouds*.35,0.,1.);vec3 lit=mix(uHorizon*.95+uSunCol*.2,uZenith*.55+uHorizon*.5,clamp((n2-.36)*2.4,0.,1.));c=mix(c,lit,cov*smoothstep(0.,.14,d.y));}
  if(uMtn>0.){vec2 q=normalize(d.xz+vec2(1e-5));float h=uMtn*(fbm(q*3.2+vec2(4.1,1.3))*.34-.07);if(d.y<h)c=mix(mix(uMtnCol,uHorizon,.6),mix(uMtnCol,uHorizon,.32),clamp((h-d.y)*16.,0.,1.));
    float h2=uMtn*(fbm(q*6.+vec2(9.,2.))*.17-.05);if(d.y<h2)c=mix(uMtnCol,uHorizon,.16);}
  if(uCity>0.){float a=atan(d.x,d.z)*38.;float bh=.01+.11*hash(vec2(floor(a),3.))*hash(vec2(floor(a*.31),9.));
@@ -1714,7 +1714,7 @@ class Race {
     this.R = rng(cfg.seed || 1);
     this.phase = 'lights'; this.lt = 0; this.lit = 0; this.hold = 0.5 + this.R() * 1.8;
     this.time = 0; this.raceTime = 0; this.events = []; this.fastest = null; this.sectorBest=[0,0,0]; this.leaderDone = 0; this.results = null;
-    this.control={flag:'GREEN',until:0,sector:-1};this.wet = !!track.def.wet;this.weather={rain:this.wet?.65:0,target:this.wet?.65:0,nextAt:75+(cfg.seed||1)%45,nextRain:this.wet?0:.75,meanWater:this.wet?.65:0,airTemp:this.wet?19:26,trackTemp:this.wet?23:39,cloud:this.wet?.8:.15};
+    this.control={flag:'GREEN',until:0,sector:-1};this.wet = !!track.def.wet;this.weather={rain:this.wet?.65:0,target:this.wet?.65:0,nextAt:75+(cfg.seed||1)%45,nextRain:this.wet?0:.75,meanWater:this.wet?.65:0,airTemp:this.wet?19:26,trackTemp:this.wet?23:39,cloud:this.wet?.8:.15,windX:2,windZ:1};
     this.rubber=new Float32Array(track.N);this.water=new Float32Array(track.N).fill(this.wet?0.65:0);
     const diff = DIFFS.find((d) => d.id === cfg.diff) || DIFFS[1];
     this.diff = diff;
@@ -1795,6 +1795,7 @@ class Race {
       this.water[i]=clamp(this.water[i]+dt*(w.rain*.012*low-drainage*(1-w.rain)),0,1);sum+=this.water[i];
     }
     w.meanWater=sum/this.water.length;
+    const angle=this.raceTime*.004+(this.cfg.seed||1)*.01;const gust=4+2*Math.sin(this.raceTime*.17)+3*w.rain;w.windX=Math.cos(angle)*gust;w.windZ=Math.sin(angle)*gust;
     w.cloud=clamp((w.cloud??.15)+clamp((.15+.8*Math.max(w.rain,w.target))- (w.cloud??.15),-dt*.01,dt*.01),0,1);
     w.airTemp=(w.airTemp??26)+clamp(26-8*w.cloud-(w.airTemp??26),-dt*.04,dt*.04);
     w.trackTemp=(w.trackTemp??39)+clamp(w.airTemp+13*(1-w.cloud)-4*w.meanWater-(w.trackTemp??39),-dt*.12,dt*.12);
@@ -1872,7 +1873,7 @@ class Race {
     let wake=0;
     for(const o of this.cars||[]){if(o===c)continue;const raw=o.total-c.total;const L=this.track?.L;const gap=L?((raw%L)+L)%L:raw;if(gap>3&&gap<65)wake=Math.max(wake,(1-gap/65)*Math.exp(-Math.abs(o.d-c.d)/2.8));}
     const floor=clamp(1-Math.abs(h-0.045)*7,0.55,1)*clamp(h/0.025,0.4,1)*(1-0.65*(c.floorDamage||0));
-    const q=0.5*1.225*v*v;
+    const wx=this.weather?.windX||0,wz=this.weather?.windZ||0,heading=c.h||0;const rel=Math.max(0,v-wx*Math.sin(heading)-wz*Math.cos(heading));const q=0.5*1.225*rel*rel;
     const front=q*0.85*(0.85+0.15*(c.setup?.frontWing??1))*(1-0.65*(c.wingDamage||0))*(c.sm?0.78:1)*(1-0.35*wake)+q*0.85*floor*(1-0.12*wake);
     const rear=q*1.05*(0.85+0.15*(c.setup?.rearWing??1))*(1-0.7*(c.rearDamage||0))*(c.sm?0.65:1)*(1-0.22*wake)+q*1.05*floor*(1-0.12*wake);
     return {front,rear,wake,balance:front+rear>0?front/(front+rear):0.45};
@@ -3015,7 +3016,7 @@ const App = (() => {
       if (dist > 160) continue;
       const fx = Math.sin(c.h), fz = Math.cos(c.h), v = Math.abs(c.v);
       const rear = (side, y = 0.15) => [c.x - fx * 2.1 - fz * side, c.y + y, c.z - fz * 2.1 + fx * side];
-      const puff = (pos, col, size, grow, life, up = 0.8, spread = 2) => emit({ x: pos[0], y: pos[1], z: pos[2], vx: fx * v * 0.35 + (Math.random() - 0.5) * spread, vy: up * Math.random(), vz: fz * v * 0.35 + (Math.random() - 0.5) * spread, t: 0, life, size, grow, col, g: 0 });
+      const puff = (pos, col, size, grow, life, up = 0.8, spread = 2) => emit({ x: pos[0], y: pos[1], z: pos[2], vx: fx * v * 0.35 + (race.weather.windX||0)*.5 + (Math.random() - 0.5) * spread, vy: up * Math.random(), vz: fz * v * 0.35 + (race.weather.windZ||0)*.5 + (Math.random() - 0.5) * spread, t: 0, life, size, grow, col, g: 0 });
       if(wet&&v>18){const water=race.water[Math.floor(mod(c.s,race.track.L)/race.track.ds)%race.track.N]||0;const rate=clamp(water*2,0,1)*clamp(v/65,0,1)*(dist<60?45:12);if(Math.random()<dt*rate)for(const side of [-.78,.78])puff(rear(side),[.55,.6,.68,.12+.14*water],.28+water*.35,2.4+water*2,.55+water*.4,1.8+water*2);}
       if(c.locked>0.1&&v>8&&Math.random()<dt*60*c.locked)puff([c.x+fx*1.6+(Math.random()<0.5?-1:1)*fz*0.8,c.y+0.25,c.z+fz*1.6-(Math.random()<0.5?-1:1)*fx*0.8],[0.8,0.8,0.82,0.38],0.35,2.8,0.8,1.5);
       if (c.slip > 0.35 && v > 4 && Math.random() < dt * 45) puff(rear(Math.random() < 0.5 ? 0.8 : -0.8), [0.75, 0.75, 0.78, 0.22], 0.3, 2.2, 0.8, 1.2);
@@ -3074,7 +3075,7 @@ const App = (() => {
   /* ---------- отрисовка ---------- */
   function renderRace(dt) {
     const [W, H] = GFX.resize();
-    const cloud=race.weather.cloud??0;const env={...scene.env,sunCol:scene.env.sunCol.map(x=>x*(1-.65*cloud)),zenith:scene.env.zenith.map(x=>x*(1-.35*cloud)+.12*cloud),horizon:scene.env.horizon.map(x=>x*(1-.3*cloud)+.1*cloud),clouds:Math.max(scene.env.clouds*.35,cloud),fog:scene.env.fog*(1+3*race.weather.rain),wet:race.weather.meanWater};
+    const cloud=race.weather.cloud??0;const env={...scene.env,sunCol:scene.env.sunCol.map(x=>x*(1-.65*cloud)),zenith:scene.env.zenith.map(x=>x*(1-.35*cloud)+.12*cloud),horizon:scene.env.horizon.map(x=>x*(1-.3*cloud)+.1*cloud),clouds:Math.max(scene.env.clouds*.35,cloud),fog:scene.env.fog*(1+3*race.weather.rain+race.weather.meanWater*.7),wet:race.weather.meanWater};
     const tint = race.wet ? hex(COMPOUNDS.I.color) : hex(COMPOUNDS.M.color);
     const cars = race.cars.map((c) => ({ c, M: carMatrix(c) }));
     cars.forEach((x) => { x.items = [{ mesh: bodyOf(x.c.id), model: x.M }, ...wheelItems(x.M, x.c, tint),...crewItems(x.M,x.c)]; });
