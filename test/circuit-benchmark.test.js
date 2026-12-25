@@ -11,7 +11,7 @@ test('all ten circuits and 22-car simulation',()=>{
 });
 test('aerodynamic drag grows quadratically and reduces in straight mode',()=>{assert.ok(vm.runInContext('aeroDrag(80)>aeroDrag(40)*3 && aeroDrag(80,true)<aeroDrag(80) && aeroDrag(80,false,true)<aeroDrag(80)',ctx));});
 
-test('surface grip and procedural track properties',()=>{assert.ok(vm.runInContext(`TRACKS.every(def=>{const t=buildTrack(def),r=new Race(t,{players:[],laps:1,seed:42});const c={s:0,d:t.lineAt(0)};const base=r.surfaceGrip(c);r.rubber[0]=1;const changed=r.surfaceGrip(c);return t.bank.every(Number.isFinite)&&t.bump.every(Number.isFinite)&&t.kerbType.some(x=>x===2)&&(def.wet?changed<base:changed>base);})`,ctx));});
+test('surface grip and procedural track properties',()=>{assert.ok(vm.runInContext(`TRACKS.every(def=>{const t=buildTrack(def),r=new Race(t,{players:[],laps:1,seed:42});const c={s:0,d:t.lineAt(0)};const base=r.surfaceGrip(c);r.rubber[0]=1;const changed=r.surfaceGrip(c);return t.bank.every(Number.isFinite)&&t.bump.every(Number.isFinite)&&t.kerbType.some(x=>x>0)&&t.kerbType.every((x,i)=>{let k=0;for(let j=-6;j<=6;j++)k=Math.max(k,Math.abs(t.K[(i+j+t.N)%t.N]));return x===(k>0.018?2:k>1/190?1:0);})&&(def.wet?changed<base:changed>base);})`,ctx));});
 
 test('mechanical damage reduces aerodynamic and tyre capacity',()=>{assert.ok(vm.runInContext(`(()=>{const r=new Race(buildTrack(TRACKS[0]),{players:[],laps:1,seed:42});const c=r.cars[0];c.v=70;const aero=r.aeroState(c),grip=r.tyreCapacity(c);c.rearDamage=1;c.floorDamage=1;c.wheels[0].puncture=1;return r.aeroState(c).rear<aero.rear&&r.tyreCapacity(c)<grip&&Object.values(r.snapshot().c).every(a=>a.length>=78&&a.every(Number.isFinite));})()`,ctx));});
 
