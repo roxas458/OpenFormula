@@ -1276,10 +1276,10 @@ const GFX = (() => {
   let shadowFbo, shadowTex, atlasTex, blankTex, emptyVao, partVao, partBuf, rainVao;
   const RAIN = 2600;
   const views = new Map();
-  const api = { scale: 1, shadows: true, mirrors: true, bloom: true };
+  const api = { scale: 1, shadows: true, mirrors: true, bloom: true, weatherQuality: 2 };
 
   const SKY = `
-uniform vec3 uSun,uSunCol,uZenith,uHorizon,uMtnCol; uniform float uClouds,uStars,uMtn,uCity,uTime;
+uniform vec3 uSun,uSunCol,uZenith,uHorizon,uMtnCol; uniform float uClouds,uStars,uMtn,uCity,uTime,uWeatherQuality;
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
@@ -1305,7 +1305,7 @@ void main(){
  vec3 Vd=uCam-vW;float dist=length(Vd);vec3 V=Vd/dist;vec3 N=normalize(vN);
  if(m==12){o=vec4(pow(texture(uDash,vUV).rgb,vec3(2.2))*1.15*uOut,1.);return;}
  if(m==14){o=vec4(texture(uMirror,vec2(1.-vUV.x,.1+vUV.y*.8)).rgb*.9,1.);return;}
- float fog=1.-exp(-pow(dist*uFog,1.4));
+ float heightFog=exp(-max(vW.y-uCam.y,0.)*.045);float fog=1.-exp(-pow(dist*uFog,1.4)*mix(1.,heightFog,.45));
  vec3 fogCol=skyBase(normalize(vec3(-V.x,.012,-V.z)));
  if(m==6){o=vec4(mix(alb*emis,fogCol,fog*.5)*uOut,1.);return;}
  if(m==16){o=vec4(uTint*uOut,1.);return;}
@@ -1349,7 +1349,7 @@ void main(){vec4 p=uInvVP*vec4(vUV*2.-1.,1.,1.);vec3 d=normalize(p.xyz/p.w-uCam)
  if(uStars>0.&&d.y>0.){vec2 q=vec2(atan(d.x,d.z)*190.,d.y*240.);c+=vec3(.8,.85,1.)*step(.99,hash(floor(q)))*smoothstep(.45,0.,length(fract(q)-.5))*smoothstep(.05,.3,d.y)*1.7;
    c=mix(c,vec3(1.3,1.35,1.5),smoothstep(.99952,.99966,dot(d,normalize(vec3(-.5,.36,-.75)))));}
  if(uClouds>0.&&d.y>0.){vec2 q=d.xz/(d.y+.09)*1.25+vec2(uTime*.006,0.);float n=fbm(q);float cov=smoothstep(.66-uClouds*.34,.96-uClouds*.18,n);
-   float n2=fbm(q*1.1+uSun.xz*.2);cov=clamp(cov*.8+smoothstep(.48,.75,noise(q*.7+vec2(uTime*.008,2.)))*uClouds*.35,0.,1.);vec3 lit=mix(uHorizon*.95+uSunCol*.2,uZenith*.55+uHorizon*.5,clamp((n2-.36)*2.4,0.,1.));c=mix(c,lit,cov*smoothstep(0.,.14,d.y));}
+   float n2=fbm(q*1.1+uSun.xz*.2);cov=clamp(cov*.8+smoothstep(.48,.75,noise(q*.7+vec2(uTime*.008,2.)))*uClouds*.35,0.,1.);vec3 lit=mix(uHorizon*.95+uSunCol*.2,uZenith*.55+uHorizon*.5,clamp((n2-.36)*2.4,0.,1.));if(uWeatherQuality>=2.){float trans=1.;vec3 volume=vec3(0.);for(int j=0;j<8;j++){if(float(j)>=mix(4.,8.,step(2.5,uWeatherQuality)))break;float z=float(j)/8.;vec2 p=q*(1.+z*.32)+vec2(z*.7,z*.3);float density=smoothstep(.72-uClouds*.35,.85-uClouds*.25,noise(p)+.25*noise(p*2.7));float a=1.-exp(-density*.48);volume+=trans*a*mix(lit*.65,lit*1.25,1.-z);trans*=1.-a;}c=mix(c,c*trans+volume,smoothstep(0.,.14,d.y));}else c=mix(c,lit,cov*smoothstep(0.,.14,d.y));}
  if(uMtn>0.){vec2 q=normalize(d.xz+vec2(1e-5));float h=uMtn*(fbm(q*3.2+vec2(4.1,1.3))*.34-.07);if(d.y<h)c=mix(mix(uMtnCol,uHorizon,.6),mix(uMtnCol,uHorizon,.32),clamp((h-d.y)*16.,0.,1.));
    float h2=uMtn*(fbm(q*6.+vec2(9.,2.))*.17-.05);if(d.y<h2)c=mix(uMtnCol,uHorizon,.16);}
  if(uCity>0.){float a=atan(d.x,d.z)*38.;float bh=.01+.11*hash(vec2(floor(a),3.))*hash(vec2(floor(a*.31),9.));
@@ -1537,6 +1537,7 @@ void main(){vec2 uv=vUV,c=uv-.5;float spec=0.;
     gl.uniform3fv(u.uSun, env.sun); gl.uniform3fv(u.uSunCol, env.sunCol); gl.uniform3fv(u.uZenith, env.zenith); gl.uniform3fv(u.uHorizon, env.horizon);
     if (u.uMtnCol) gl.uniform3fv(u.uMtnCol, env.mtnCol);
     if (u.uClouds) gl.uniform1f(u.uClouds, env.clouds);
+    if(u.uWeatherQuality)gl.uniform1f(u.uWeatherQuality,api.weatherQuality);
     if (u.uStars) gl.uniform1f(u.uStars, env.stars);
     if (u.uMtn) gl.uniform1f(u.uMtn, env.mtn);
     if (u.uCity) gl.uniform1f(u.uCity, env.city);
@@ -1643,7 +1644,7 @@ void main(){vec2 uv=vUV,c=uv-.5;float spec=0.;
         gl.uniformMatrix4fv(r.uVP, false, cam.vp); gl.uniform3fv(r.uCam, cam.pos);
         const vel = v.cam.vel || [0, 0, 0];
         gl.uniform3f(r.uVel, -vel[0], -17 - vel[1], -vel[2]); gl.uniform1f(r.uTime, time); gl.uniform1f(r.uOut, out);
-        gl.bindVertexArray(rainVao); gl.drawArrays(gl.LINES, 0, RAIN * 2);
+        gl.bindVertexArray(rainVao); gl.drawArrays(gl.LINES, 0, Math.floor(RAIN*[.25,.5,.75,1][api.weatherQuality])*2);
       }
       gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST);
       if (samples) {
@@ -2001,7 +2002,7 @@ class Race {
   integrateYaw(c,k,available,dt) {
     const speed=Math.abs(c.v), mass=800+c.fuel;
     const inertia=mass*2.35;
-    const target=-c.v*k;
+    const cross=(this.weather?.windX||0)*Math.cos(c.h)-(this.weather?.windZ||0)*Math.sin(c.h);const target=-c.v*k+cross*.0015*clamp(speed/50,0,1);
     const moment=clamp((target-c.yawRate)*inertia*5,-mass*available*1.6,mass*available*1.6);
     c.yawRate=clamp(c.yawRate+moment/inertia*dt,-2.8,2.8);
     if(speed<1)c.yawRate*=Math.exp(-dt*8);
@@ -2844,6 +2845,7 @@ const UI = (() => {
         ...[['Переднее крыло','frontWing'],['Заднее крыло','rearWing'],['Пружины','spring'],['Клиренс','height'],['Дифференциал','diffLock'],['Баланс тормозов','bias'],['Давление шин','pressure'],['Передачи','ratio']].map(([label,key])=>group(label,key,[[0,'Низкий'],[1,'Средний'],[2,'Высокий']])), 
         group('Старт с', 'grid', [['pace', 'по силе машины'], ['mid', 'P11'], ['back', 'конца']]),
         h('div', { class: 'group' }, h('label', {}, 'Помощь'), h('div', { class: 'toggles' }, toggle('Торможение', 'assistBrake'), toggle('Руление', 'assistSteer'), toggle('Крылья', 'autoSM'),toggle('Ручные передачи (Z/X)', 'manualGear')))),
+      h('div',{class:'group'},h('label',{},'Качество погоды'),h('div',{class:'seg'},[[0,'Low'],[1,'Medium'],[2,'High'],[3,'Ultra']].map(([v,label])=>h('button',{type:'button',class:(s.weatherQuality??2)===v?'on':'',on:()=>m.set('weatherQuality',v)},label)))),
       h('footer', {}, btn(m.go, m.start, 'primary', { id: 'start' })));
   }
 
@@ -2910,7 +2912,7 @@ const App = (() => {
   const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch (e) { return null; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* хранилище недоступно */ } };
 
-  const settings = { driver: 'HAM', champ: false, trackId: 'monza', laps: 3, diff: 'amateur', grid: 'mid', assistBrake: false, assistSteer: false, autoSM: true, compound:1, sound: true };
+  const settings = { driver: 'HAM', champ: false, trackId: 'monza', laps: 3, diff: 'amateur', grid: 'mid', assistBrake: false, assistSteer: false, autoSM: true, compound:1, sound: true, weatherQuality:2 };
   let champ = null;
   let canvas, mode = 'boot', players = 1;
   let race = null, locals = [], cams = [], scene = null, session = null, paused = false, resultsAt = 0, resultsShown = false;
@@ -3017,7 +3019,7 @@ const App = (() => {
       const fx = Math.sin(c.h), fz = Math.cos(c.h), v = Math.abs(c.v);
       const rear = (side, y = 0.15) => [c.x - fx * 2.1 - fz * side, c.y + y, c.z - fz * 2.1 + fx * side];
       const puff = (pos, col, size, grow, life, up = 0.8, spread = 2) => emit({ x: pos[0], y: pos[1], z: pos[2], vx: fx * v * 0.35 + (race.weather.windX||0)*.5 + (Math.random() - 0.5) * spread, vy: up * Math.random(), vz: fz * v * 0.35 + (race.weather.windZ||0)*.5 + (Math.random() - 0.5) * spread, t: 0, life, size, grow, col, g: 0 });
-      if(wet&&v>18){const water=race.water[Math.floor(mod(c.s,race.track.L)/race.track.ds)%race.track.N]||0;const rate=clamp(water*2,0,1)*clamp(v/65,0,1)*(dist<60?45:12);if(Math.random()<dt*rate)for(const side of [-.78,.78])puff(rear(side),[.55,.6,.68,.12+.14*water],.28+water*.35,2.4+water*2,.55+water*.4,1.8+water*2);}
+      if(wet&&v>18){const water=race.water[Math.floor(mod(c.s,race.track.L)/race.track.ds)%race.track.N]||0;const rate=clamp(water*2,0,1)*clamp(v/65,0,1)*(dist<60?45:12)*[.3,.55,.8,1][GFX.weatherQuality]*clamp(22/Math.max(16,frameAvg),.35,1);if(Math.random()<dt*rate)for(const side of [-.78,.78])puff(rear(side),[.55,.6,.68,.12+.14*water],.28+water*.35,2.4+water*2,.55+water*.4,1.8+water*2);}
       if(c.locked>0.1&&v>8&&Math.random()<dt*60*c.locked)puff([c.x+fx*1.6+(Math.random()<0.5?-1:1)*fz*0.8,c.y+0.25,c.z+fz*1.6-(Math.random()<0.5?-1:1)*fx*0.8],[0.8,0.8,0.82,0.38],0.35,2.8,0.8,1.5);
       if (c.slip > 0.35 && v > 4 && Math.random() < dt * 45) puff(rear(Math.random() < 0.5 ? 0.8 : -0.8), [0.75, 0.75, 0.78, 0.22], 0.3, 2.2, 0.8, 1.2);
       if ((c.surface === 'gravel' || c.surface === 'grass') && v > 8 && Math.random() < dt * 40) puff(rear(Math.random() < 0.5 ? 0.8 : -0.8), c.surface === 'gravel' ? [0.55, 0.43, 0.25, 0.45] : [0.22, 0.28, 0.1, 0.35], 0.3, 2.4, 0.7, 2.4, 4);
@@ -3074,6 +3076,7 @@ const App = (() => {
 
   /* ---------- отрисовка ---------- */
   function renderRace(dt) {
+    GFX.weatherQuality=clamp(settings.weatherQuality??2,0,3);
     const [W, H] = GFX.resize();
     const cloud=race.weather.cloud??0;const env={...scene.env,sunCol:scene.env.sunCol.map(x=>x*(1-.65*cloud)),zenith:scene.env.zenith.map(x=>x*(1-.35*cloud)+.12*cloud),horizon:scene.env.horizon.map(x=>x*(1-.3*cloud)+.1*cloud),clouds:Math.max(scene.env.clouds*.35,cloud),fog:scene.env.fog*(1+3*race.weather.rain+race.weather.meanWater*.7),wet:race.weather.meanWater};
     const tint = race.wet ? hex(COMPOUNDS.I.color) : hex(COMPOUNDS.M.color);
