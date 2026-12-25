@@ -1283,7 +1283,7 @@ uniform vec3 uSun,uSunCol,uZenith,uHorizon,uMtnCol; uniform float uClouds,uStars
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
-vec3 skyBase(vec3 d){float h=clamp(d.y,0.,1.);vec3 c=mix(uHorizon,uZenith,pow(h,.45));float s=max(dot(d,uSun),0.);c+=uSunCol*(pow(s,8.)*.1+pow(s,64.)*.16)*(1.-uStars);return c;}
+vec3 skyBase(vec3 d){float h=clamp(d.y,0.,1.);vec3 c=mix(uHorizon,uZenith,pow(h,.45));float s=max(dot(d,uSun),0.);float mu=dot(d,uSun);float rayleigh=.75*(1.+mu*mu);float g=.76;float mie=(1.-g*g)/pow(max(.08,1.+g*g-2.*g*mu),1.5);float optical=1.-exp(-.12/max(.08,h+.08));c+=uSunCol*(vec3(.18,.32,.65)*rayleigh*.12+vec3(.8,.72,.6)*mie*.035)*optical*(1.-uStars);return c;}
 `;
   const FULL_VS = `#version 300 es
 out vec2 vUV; void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);vUV=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
@@ -1305,7 +1305,7 @@ void main(){
  vec3 Vd=uCam-vW;float dist=length(Vd);vec3 V=Vd/dist;vec3 N=normalize(vN);
  if(m==12){o=vec4(pow(texture(uDash,vUV).rgb,vec3(2.2))*1.15*uOut,1.);return;}
  if(m==14){o=vec4(texture(uMirror,vec2(1.-vUV.x,.1+vUV.y*.8)).rgb*.9,1.);return;}
- float heightFog=exp(-max(vW.y-uCam.y,0.)*.045);float fog=1.-exp(-pow(dist*uFog,1.4)*mix(1.,heightFog,.45));
+ float dy=(vW.y-uCam.y)*.045;float heightFog=abs(dy)<.001?1.:(1.-exp(-clamp(dy,-3.,8.)))/dy;float fog=1.-exp(-dist*uFog*clamp(heightFog,.15,4.));
  vec3 fogCol=skyBase(normalize(vec3(-V.x,.012,-V.z)));
  if(m==6){o=vec4(mix(alb*emis,fogCol,fog*.5)*uOut,1.);return;}
  if(m==16){o=vec4(uTint*uOut,1.);return;}
@@ -1333,7 +1333,7 @@ void main(){
  col+=alb*emis;
  vec3 H=normalize(uSun+V);col+=uSunCol*pow(max(dot(N,H),0.),exp2(4.+gloss*6.))*gloss*gloss*sh*1.5;
  if(gloss>.22){vec3 R=reflect(-V,N);vec3 Ru=normalize(vec3(R.x,abs(R.y)+.02,R.z));vec3 env=skyBase(Ru);
-  if(uClouds>0.)env=mix(env,env*.7+uHorizon*.4,noise(Ru.xz/(Ru.y+.1)*2.));
+  if(uClouds>0.)env=mix(env,env*.7+uHorizon*.4,noise(Ru.xz/(Ru.y+.1)*2.+vec2(uTime*.012,uTime*.006))*uClouds);if(wet>.05&&uWeatherQuality>=2.){float horizonBand=exp(-abs(Ru.y)*18.);float silhouette=smoothstep(.48,.65,noise(normalize(Ru.xz+vec2(.0001))*12.));env=mix(env,uAmbG*.45,horizonBand*silhouette*wet*.6);}
   if(R.y<0.&&wet<.5)env=mix(env,uAmbG*.6,smoothstep(0.,-.35,R.y));
   if(uNight>.5){float a=atan(R.x,R.z)*22.;float bar=step(.78,hash(vec2(floor(a),2.)))*smoothstep(.45,0.,abs(abs(R.y)-.09)*2.)*smoothstep(.5,.2,abs(fract(a)-.5));
     env+=bar*(.5+.5*cos(6.283*(hash(vec2(floor(a),5.))+vec3(0.,.33,.67))))*(wet>.5?.8:1.5);env+=vec3(1.,.95,.85)*pow(max(Ru.y,0.),2.)*step(.72,noise(Ru.xz*8.))*1.1;}
