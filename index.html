@@ -1702,6 +1702,8 @@ function makeEnv(kind) {
 /* Физика болида, соперники, старт по огням, круги, позиции и очки */
 const HALF_PI = Math.PI / 2;
 
+const SETUP_KEYS=['frontWing','rearWing','spring','height','diffLock','bias','pressure','ratio'];
+const cleanSetup=o=>Object.fromEntries(SETUP_KEYS.map(k=>[k,[0,1,2].includes(o?.[k])?o[k]:1]));
 class Race {
   /* cfg: { trackId, laps, diff, players: [{ driver, remote }], assistBrake, assistSteer, autoSM, grid, seed, guest } */
   constructor(track, cfg) {
@@ -1718,7 +1720,7 @@ class Race {
       const player = cfg.players.findIndex((p) => p.driver === drv.id);
       const p = cfg.players[player];
       cars.push({
-        id: drv.id, team, driver: drv, player, remote: !!(p && p.remote), local: !!(p && !p.remote),
+        id: drv.id, team, driver: drv, player, setup:cleanSetup(p?.setup||cfg.setup), remote: !!(p && p.remote), local: !!(p && !p.remote),
         score: team.pace * 1000 + drv.skill * 150 + this.R() * 14,
         pace: diff.ai * (1 - (1 - team.pace) * 0.55) * (1 - (1 - drv.skill) * 0.07) * (1 + (this.R() - 0.5) * 0.014),
         power: 1 - (1 - team.pace) * 0.4, bias: (this.R() - 0.5) * 0.9, reaction: 0.18 + this.R() * 0.4 + (1 - drv.skill) * 0.5,
@@ -1781,8 +1783,8 @@ class Race {
     for(const o of this.cars||[]){if(o===c)continue;const raw=o.total-c.total;const L=this.track?.L;const gap=L?((raw%L)+L)%L:raw;if(gap>3&&gap<65)wake=Math.max(wake,(1-gap/65)*Math.exp(-Math.abs(o.d-c.d)/2.8));}
     const floor=clamp(1-Math.abs(h-0.045)*7,0.55,1)*clamp(h/0.025,0.4,1)*(1-0.65*(c.floorDamage||0));
     const q=0.5*1.225*v*v;
-    const front=q*0.85*(1-0.65*(c.wingDamage||0))*(c.sm?0.78:1)*(1-0.35*wake)+q*0.85*floor*(1-0.12*wake);
-    const rear=q*1.05*(1-0.7*(c.rearDamage||0))*(c.sm?0.65:1)*(1-0.22*wake)+q*1.05*floor*(1-0.12*wake);
+    const front=q*0.85*(0.85+0.15*(c.setup?.frontWing??1))*(1-0.65*(c.wingDamage||0))*(c.sm?0.78:1)*(1-0.35*wake)+q*0.85*floor*(1-0.12*wake);
+    const rear=q*1.05*(0.85+0.15*(c.setup?.rearWing??1))*(1-0.7*(c.rearDamage||0))*(c.sm?0.65:1)*(1-0.22*wake)+q*1.05*floor*(1-0.12*wake);
     return {front,rear,wake,balance:front+rear>0?front/(front+rear):0.45};
   }
   tyreCapacity(c) {
@@ -1793,10 +1795,10 @@ class Race {
     const prior=c.wheels.map(w=>w.travel);const speed=Math.abs(c.v), long=clamp(c.longG||0,-4,4), lat=clamp(c.latG||0,-5,5);
     for(let i=0;i<4;i++){const w=c.wheels[i], front=i<2, left=i%2===0;
       w.load=clamp(1+(front?-long:long)*0.12+(left?lat:-lat)*0.09+ (front?aero.front:aero.rear)/(800*9.81/2),0.2,4);
-      const T=this.track;let contact=1,kerbContact=c.kerbOn;if(T&&this.water){const ss=c.s+(front?1.75:-1.65),dd=c.d+(left?-0.8:0.8),j=Math.floor(mod(ss,T.L)/T.ds)%T.N;const outside=Math.abs(dd)>T.hw+0.25;kerbContact=!!T.kerb[j]&&Math.abs(dd)>T.hw-0.4&&Math.abs(dd)<T.hw+1.5;const dirt=outside&&!kerbContact&&T.def.runoff>=3;w.dirt=clamp((w.dirt||0)+dt*(dirt?0.8:-0.15),0,1);const water=this.water[j];w.aquaplane=clamp((speed-35)/45,0,1)*water;contact=(dirt?0.48:kerbContact?0.88:1)*(1-0.35*w.dirt)*(1-0.55*w.aquaplane);w.contactArea=w.load*800*9.81/4/180000;w.contactGrip=contact;}
+      const T=this.track;let contact=1,kerbContact=c.kerbOn;if(T&&this.water){const ss=c.s+(front?1.75:-1.65),dd=c.d+(left?-0.8:0.8),j=Math.floor(mod(ss,T.L)/T.ds)%T.N;const outside=Math.abs(dd)>T.hw+0.25;kerbContact=!!T.kerb[j]&&Math.abs(dd)>T.hw-0.4&&Math.abs(dd)<T.hw+1.5;const dirt=outside&&!kerbContact&&T.def.runoff>=3;w.dirt=clamp((w.dirt||0)+dt*(dirt?0.8:-0.15),0,1);const water=this.water[j];w.aquaplane=clamp((speed-35)/45,0,1)*water;contact=(dirt?0.48:kerbContact?0.88:1)*(1-0.35*w.dirt)*(1-0.55*w.aquaplane);w.contactArea=w.load*800*9.81/4/(160000+20000*(c.setup?.pressure??1));contact*=1-0.025*Math.abs((c.setup?.pressure??1)-1);w.contactGrip=contact;}
       const target=clamp((w.load-1)*0.018+(kerbContact?0.008+0.006*Math.sin(c.total*12+i)*(this.track?.kerbType?.[Math.floor(mod(c.s,this.track.L)/this.track.ds)]===2?1.6:1):0)+(this.track?.bump?.[Math.floor(mod(c.s,this.track.L)/this.track.ds)]||0),-0.025,0.045);
       const steps=Math.max(1,Math.ceil(dt/0.004)), h=dt/steps;
-      const sprung=(800+(c.fuel||0)-4*18)/4,unsprung=18,k=42000*(1-0.45*(w.suspDamage||0)),damper=3200*(1-0.5*(w.suspDamage||0));
+      const sprung=(800+(c.fuel||0)-4*18)/4,unsprung=18,k=42000*(0.8+0.2*(c.setup?.spring??1))*(1-0.45*(w.suspDamage||0)),damper=3200*(1-0.5*(w.suspDamage||0));
       const arb=9000*(prior[i]-prior[i^1]);w.hub??=0;w.hubV??=0;
       for(let j=0;j<steps;j++){const force=k*(target+w.hub-w.travel)-damper*(w.velocity-w.hubV)-arb;w.velocity+=force/sprung*h;w.hubV+=(-force-180000*w.hub-1800*w.hubV)/unsprung*h;w.hub=clamp(w.hub+w.hubV*h,-0.025,0.025);w.travel+=w.velocity*h;if(w.travel>0.05||w.travel< -0.035){w.suspDamage=clamp((w.suspDamage||0)+Math.abs(w.velocity)*h*0.04,0,1);w.travel=clamp(w.travel,-0.035,0.05);w.velocity*= -0.15;}}
       w.camber=-0.035-w.travel*1.2+(left?1:-1)*(c.bodyRoll||0);w.contactGrip=(w.contactGrip??1)*clamp(1-Math.abs(w.camber+0.035)*1.5,0.75,1)*(1-0.25*(w.suspDamage||0));
@@ -1806,7 +1808,7 @@ class Race {
       w.temp=clamp(w.temp+(speed*0.12*w.load+slip*18+w.slipRatio*25-(w.temp-25)*0.12)*dt,25,150);
       w.wear=clamp(w.wear+speed*dt/25000*[1.35,1,0.72][c.compound]*(1+slip+Math.max(0,w.temp-100)/50),0,1);
     }
-    c.tyreTemp=c.wheels.reduce((a,w)=>a+w.temp,0)/4;c.wear=c.wheels.reduce((a,w)=>a+w.wear,0)/4;c.rideHeight=0.065-c.wheels.reduce((a,w)=>a+w.travel,0)/4;c.bottoming=clamp((0.027-c.rideHeight)/0.012,0,1);c.heave=lerp(c.heave||0,c.bottoming*Math.sin((c.total||0)*0.45)*0.004,1-Math.exp(-dt*12));c.rideHeight=Math.max(0.012,c.rideHeight+c.heave);c.suspensionDamage=Math.max(c.suspensionDamage||0,c.wheels.reduce((a,w)=>a+(w.suspDamage||0),0)/4);
+    c.tyreTemp=c.wheels.reduce((a,w)=>a+w.temp,0)/4;c.wear=c.wheels.reduce((a,w)=>a+w.wear,0)/4;c.rideHeight=0.055+0.01*(c.setup?.height??1)-c.wheels.reduce((a,w)=>a+w.travel,0)/4;c.bottoming=clamp((0.027-c.rideHeight)/0.012,0,1);c.heave=lerp(c.heave||0,c.bottoming*Math.sin((c.total||0)*0.45)*0.004,1-Math.exp(-dt*12));c.rideHeight=Math.max(0.012,c.rideHeight+c.heave);c.suspensionDamage=Math.max(c.suspensionDamage||0,c.wheels.reduce((a,w)=>a+(w.suspDamage||0),0)/4);
     c.bodyRoll=lerp(c.bodyRoll,clamp(-lat*0.009,-0.06,0.06),1-Math.exp(-dt*8));c.bodyPitch=lerp(c.bodyPitch,clamp(long*0.012,-0.07,0.07),1-Math.exp(-dt*8));c.fuel=Math.max(0,c.fuel-dt*(0.003+0.045*clamp(c.throttle||0,0,1)));
     c.brakeTemp=c.wheels.reduce((sum,w)=>sum+w.discTemp,0)/4;
   }
@@ -1865,11 +1867,11 @@ class Race {
     /* продольная динамика */
     const v = c.v, av = Math.abs(v);
     const aEng = (c.fuel>0?throttle:0) * Math.min((14 + 0.0015 * v * v) * gripScale*(c.surface==='grass'?0.48:c.surface==='gravel'?0.35:1)*(c.kerbOn?0.85:1), power / Math.max(av, 8));
-    let drag = aeroDrag(v,c.sm,slipstream);
+    let drag = aeroDrag(v,c.sm,slipstream)*(0.88+0.06*((c.setup?.frontWing??1)+(c.setup?.rearWing??1)));
     if (c.surface === 'gravel') drag += 8 + 0.13 * av; else if (c.surface === 'grass') drag += 3 + 0.05 * av;
     const slope = at.slope * Math.cos(angDiff(c.h, at.h));
     let nv = v + (aEng - 9.81 * slope * 0.6) * dt;
-    const brakeDemand=brake*brakeDecel(av)*gripScale;
+    const brakeDemand=brake*brakeDecel(av)*gripScale*(1-0.035*Math.abs((c.setup?.bias??1)-1));
     const brakeLimit=(15+0.003*av*av)*gripScale*(c.surface==='grass'?0.45:c.surface==='gravel'?0.4:1);
     c.locked=av>8?clamp((brakeDemand-brakeLimit)/Math.max(1,brakeLimit),0,1):0;
     const resist = (Math.min(brakeDemand,brakeLimit)*(1-0.25*c.locked) * clamp(1-Math.max(0,c.brakeTemp-750)/900,0.65,1) + (av > 0.3 || !throttle ? drag : 0)) * dt;
@@ -1881,7 +1883,7 @@ class Race {
     const rate = inp.analog ? 11 : steerIn === 0 || Math.sign(steerIn) !== Math.sign(c.steer) ? 8 : 4.2;
     c.steer += clamp(steerIn - c.steer, -rate * dt, rate * dt);
     c.loadTransfer=lerp(c.loadTransfer,clamp((c.v-v)/Math.max(dt,0.001)/9.81,-4,4),1-Math.exp(-dt*8));
-    let k = c.steer * (1-0.65*(c.steeringDamage||0)) * kmax * clamp(1-0.035*Math.abs(c.loadTransfer),0.8,1);
+    let k = c.steer * (1-0.06*((c.setup?.diffLock??1)-1)*throttle) * (1-0.65*(c.steeringDamage||0)) * kmax * clamp(1-0.035*Math.abs(c.loadTransfer),0.8,1);
     const demand = c.v * c.v * Math.abs(k);
     const usage=clamp(Math.max(aEng,Math.min(brakeDemand,brakeLimit))/Math.max(1,brakeLimit),0,0.98);
     const available=Math.max(0.1,latMax*Math.sqrt(1-usage*usage)*(1-0.45*c.locked)*(1-0.08*aero.wake));
@@ -1967,12 +1969,13 @@ class Race {
     c.ers=clamp(c.ers+(regen*0.85-deploy/0.94)*dt/4000,0,1);c.electricKW=deploy-regen;
     if(c.ot)c.otAllow=Math.max(0,c.otAllow-0.13*dt);
     c.engineTemp=clamp(c.engineTemp+(throttle*c.iceKW*0.018-(c.engineTemp-85)*(0.025+v*0.0015))*dt,65,160);
+    c.gearTemp=clamp((c.gearTemp??85)+(throttle*4-((c.gearTemp??85)-80)*(0.035+v*0.001))*dt,65,180);c.gearDamage=clamp((c.gearDamage||0)+dt*(0.000012*throttle+Math.max(0,c.gearTemp-125)*0.00003),0,1);c.engineDamage=clamp(c.engineDamage+dt*0.00001*throttle,0,1);
     if(c.engineTemp>145)c.engineDamage=clamp(c.engineDamage+dt*0.002,0,1);
     c.shiftTimer=Math.max(0,c.shiftTimer-dt);
-    return c.fuel>0&&c.engineDamage<0.98?(c.iceKW+deploy)*(1-0.7*(c.gearDamage||0))*1000/(800+c.fuel)*c.power*(c.shiftTimer>0?0.25:1):0;
+    return c.fuel>0&&c.engineDamage<0.98&&(c.gearDamage||0)<0.98?(c.iceKW+deploy)*(1-0.7*(c.gearDamage||0))*1000/(800+c.fuel)*c.power*(c.shiftTimer>0?0.25:1):0;
   }
   gearbox(c,dt=1/60,inp={}) {
-    const G = [0, 23, 33, 43, 53, 63, 73, 83, 130];
+    const G = [0, 23, 33, 43, 53, 63, 73, 83, 130].map(v=>v*(0.92+0.08*(c.setup?.ratio??1)));
     const v = c.v;
     let g = c.gear || 1;
     if (v < -0.3) { c.gear = -1; c.rpm = 5000 - v * 300; return; }
@@ -2724,7 +2727,7 @@ const UI = (() => {
   }
 
   function setup(m) {
-    const s = m.settings;
+    const s = {...m.settings,...cleanSetup(m.settings.setups?.[m.settings.trackId])};
     const group = (label, key, options) => h('div', { class: 'group' }, h('label', {}, label),
       h('div', { class: 'seg' }, options.map(([v, text]) => h('button', { type: 'button', class: s[key] === v ? 'on' : '', 'aria-pressed': s[key] === v, on: () => m.set(key, v) }, text))));
     const toggle = (label, key) => h('button', { type: 'button', class: 'toggle' + (s[key] ? ' on' : ''), 'aria-pressed': !!s[key], on: () => m.set(key, !s[key]) }, h('i'), label);
@@ -2740,6 +2743,7 @@ const UI = (() => {
         group('Кругов', 'laps', [[1, '1'], [3, '3'], [5, '5'], [10, '10']]),
         group('Соперники', 'diff', DIFFS.map((d) => [d.id, d.name])),
         group('Шины', 'compound', [[0,'Soft'],[1,'Medium'],[2,'Hard']]),
+        ...[['Переднее крыло','frontWing'],['Заднее крыло','rearWing'],['Пружины','spring'],['Клиренс','height'],['Дифференциал','diffLock'],['Баланс тормозов','bias'],['Давление шин','pressure'],['Передачи','ratio']].map(([label,key])=>group(label,key,[[0,'Низкий'],[1,'Средний'],[2,'Высокий']])), 
         group('Старт с', 'grid', [['pace', 'по силе машины'], ['mid', 'P11'], ['back', 'конца']]),
         h('div', { class: 'group' }, h('label', {}, 'Помощь'), h('div', { class: 'toggles' }, toggle('Торможение', 'assistBrake'), toggle('Руление', 'assistSteer'), toggle('Крылья', 'autoSM'),toggle('Ручные передачи (Z/X)', 'manualGear')))),
       h('footer', {}, btn(m.go, m.start, 'primary', { id: 'start' })));
@@ -3052,7 +3056,7 @@ const App = (() => {
       trackId: champOn ? ROUNDS[champ.round] : settings.trackId, laps: champOn ? champ.laps : settings.laps,
       diff: champOn ? champ.diff : settings.diff, grid: champOn ? champ.grid : settings.grid,
       assistBrake: settings.assistBrake, assistSteer: settings.assistSteer, autoSM: settings.autoSM, compound:settings.compound, manualGear:!!settings.manualGear,
-      seed: (Math.random() * 1e9) | 0, players: list, ...extra,
+      setup:cleanSetup(settings.setups?.[champOn?ROUNDS[champ.round]:settings.trackId]),seed: (Math.random() * 1e9) | 0, players: list, ...extra,
     };
   }
 
@@ -3229,7 +3233,7 @@ const App = (() => {
       settings, online: !!online, track: trackOf,
       sub: driverById(settings.driver).name + (players > 1 || online ? ' и ' + driverById(mateOf(settings.driver)).name : '') + ' · ' + driverById(settings.driver).team.name,
       back: () => (online ? openLobby() : pickDriver(home, () => pickSetup())),
-      set: (k, v) => { settings[k] = v; persist(); draw(); },
+      set: (k, v) => { if(SETUP_KEYS.includes(k)){settings.setups={...settings.setups,[settings.trackId]:{...cleanSetup(settings.setups?.[settings.trackId]),[k]:v}};}else settings[k] = v; persist(); draw(); },
       go: online ? 'Открыть заезд' : settings.champ ? 'Начать чемпионат' : 'На старт',
       start: () => {
         if (online) { online(); return; }
@@ -3250,7 +3254,7 @@ const App = (() => {
   function cleanCfg(c) {
     if (!c || typeof c !== 'object') return null;
     if (!TRACKS.some((t) => t.id === c.trackId) || !driverById(c.driver) || !DIFFS.some((d) => d.id === c.diff)) return null;
-    return { trackId: c.trackId, driver: c.driver, diff: c.diff, laps: [1, 3, 5, 10].includes(c.laps) ? c.laps : 3, grid: ['pace', 'mid', 'back'].includes(c.grid) ? c.grid : 'mid', compound:[0,1,2].includes(c.compound)?c.compound:1 };
+    return { trackId: c.trackId, driver: c.driver, diff: c.diff, laps: [1, 3, 5, 10].includes(c.laps) ? c.laps : 3, grid: ['pace', 'mid', 'back'].includes(c.grid) ? c.grid : 'mid', compound:[0,1,2].includes(c.compound)?c.compound:1,setup:cleanSetup(c.setup) };
   }
   const cfgText = (c) => `${driverById(c.driver).name} · ${driverById(c.driver).team.name} · ${trackById(c.trackId).name} · кругов: ${c.laps} · ${DIFFS.find((d) => d.id === c.diff).name}`;
 
@@ -3293,7 +3297,7 @@ const App = (() => {
     players = 1;
     pickDriver(openLobby, () => pickSetup(() => {
       mode = 'menu';
-      const cfg = { trackId: settings.trackId, driver: settings.driver, laps: settings.laps, diff: settings.diff, grid: settings.grid };
+      const cfg = { trackId: settings.trackId, driver: settings.driver, laps: settings.laps, diff: settings.diff, grid: settings.grid,compound:settings.compound,setup:cleanSetup(settings.setups?.[settings.trackId]) };
       lobby = { role: 'host', cfg };
       Net.listen(onPeers);
       Net.set({ role: 'host', cfg, to: null, start: null, st: null, res: null });
