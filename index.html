@@ -962,6 +962,9 @@ function buildWorld(track) {
     chunkAt(a).quad(a, b, c, d, col, o, [[uvx0, s], [uvx1, s], [uvx1, s + ds], [uvx0, s + ds]], UP);
   };
 
+  /* Procedural pit road and team garages */
+  for(let i=Math.floor(N*.88);i<N;i++){strip(i,hw+.4,hw+5,.025,.025,[.17,.18,.19],{});strip(i,hw+.4,hw+.55,.03,.03,[.9,.9,.9],{});}
+  for(let j=0;j<TEAMS.length;j++){const i=Math.floor(N*.915+j*12/ds),p=P(i,hw+9),yaw=Math.atan2(TX[i%N],TZ[i%N]),m=chunkAt(p),hex=TEAMS[j].c1,col=[1,3,5].map(k=>parseInt(hex.slice(k,k+2),16)/255);m.box(p[0],p[1]+1.8,p[2],6,3.6,10,[.24,.25,.27],{},yaw);const q=P(i,hw+5.9,3.1);m.box(q[0],q[1],q[2],.3,.65,9,col,{},yaw);}
   /* ---- рельеф ---- */
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9;
   for (let i = 0; i < N; i++) { minX = Math.min(minX, X[i]); maxX = Math.max(maxX, X[i]); minZ = Math.min(minZ, Z[i]); maxZ = Math.max(maxZ, Z[i]); minY = Math.min(minY, Y[i]); }
@@ -1777,12 +1780,12 @@ class Race {
   pitStep(c,inp,dt) {
     const L=this.track.L,water=this.water[Math.floor(mod(c.s,L)/this.track.ds)%this.track.N]||0;
     
-    if(!c.local&&!c.remote&&c.lapsDone+1<this.cfg.laps&&(c.wear>(this.cars.some(o=>o!==c&&o.pos===c.pos-1&&o.total-c.total<100)?0.38:0.55)||c.wingDamage>0.45||(water>0.45&&c.compound<3)||(water<0.15&&c.compound>=3)))c.pitRequest=true;
-    if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;if(c.local&&c.v>80/3.6+1)c.pitPenalty=5;else c.pitPenalty=0;c.pitBox=c.total+Math.max(30,L*0.035);}
+    if(!c.local&&!c.remote&&!c.pitPhase&&c.lapsDone+1<this.cfg.laps&&(c.pitLastLap===undefined||c.lapsDone>c.pitLastLap)&&(c.wear>(this.cars.some(o=>o!==c&&o.pos===c.pos-1&&o.total-c.total<100)?0.38:0.55)||c.wingDamage>0.45||(water>0.45&&c.compound<3)||(water<0.15&&c.compound>=3)))c.pitRequest=true;
+    if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitLastLap=c.lapsDone;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;if(c.local&&c.v>80/3.6+1)c.pitPenalty=5;else c.pitPenalty=0;c.pitBox=c.total+Math.max(30,L*0.035);}
     if(!c.pitPhase)return false;
     c.throttle=0;c.brake=0;
     if(c.pitPhase===1){c.v=Math.min(80/3.6,Math.max(8,c.v-12*dt));c.total=Math.min(c.pitBox,c.total+c.v*dt);if(c.total>=c.pitBox-0.01){c.pitPhase=2;c.pitTimer=2.5+(c.wingDamage>0.15?5:0)+(c.pitPenalty||0);c.v=0;}}
-    else if(c.pitPhase===2){c.v=0;if(!this.cars.some(o=>o!==c&&o.team===c.team&&o.pitPhase===2&&((o.pitStart??0)<(c.pitStart??0)||((o.pitStart??0)===(c.pitStart??0)&&o.id<c.id))))c.pitTimer-=dt;if(c.pitTimer<=0){c.compound=c.pitTarget;c.wheels.forEach(w=>{w.wear=0;w.temp=65;w.puncture=0;w.dirt=0;});c.wear=0;c.tyreTemp=65;c.wingDamage=0;c.pitCount=(c.pitCount||0)+1;c.pitPhase=3;c.pitExit=c.total+80;}}
+    else if(c.pitPhase===2){c.v=0;if(!this.cars.some(o=>o!==c&&o.team===c.team&&o.pitPhase===2&&((o.pitStart??0)<(c.pitStart??0)||((o.pitStart??0)===(c.pitStart??0)&&o.id<c.id))))c.pitTimer-=dt;if(c.pitTimer<=0){c.compound=c.pitTarget;c.wheels.forEach(w=>{w.wear=0;w.temp=65;w.puncture=0;w.dirt=0;});c.wear=0;c.tyreTemp=65;c.wingDamage=0;c.pitCount=(c.pitCount||0)+1;c.pitRequest=false;c.pitPhase=3;c.pitExit=c.total+80;}}
     else {c.v=Math.min(80/3.6,c.v+8*dt);c.total+=c.v*dt;if(c.total>=c.pitExit){c.pitPhase=0;c.pitLoss=Math.max(0,this.raceTime-c.pitStart-(c.total-c.pitEntry)/65);c.d=this.track.hw-0.8;}}
     c.s=mod(c.total,L);if(c.pitPhase)c.d=this.track.hw+2+Math.min(1,Math.max(0,(c.total-c.pitEntry)/30));this.placeOnRail(c);return true;
   }
@@ -2094,6 +2097,7 @@ class Race {
     const T = this.track, cars = this.cars;
     for (let a = 0; a < cars.length; a++) for (let b = a + 1; b < cars.length; b++) {
       const A = cars[a], B = cars[b];
+      if(A.pitPhase||B.pitPhase)continue;
       if (Math.abs(A.x - B.x) > 7 || Math.abs(A.z - B.z) > 7) continue;
       const fa = [Math.sin(A.h), Math.cos(A.h)], fb = [Math.sin(B.h), Math.cos(B.h)];
       let best = 0, nx = 0, nz = 0;
@@ -2194,9 +2198,9 @@ class Race {
   }
   checkEnd() {
     if (this.phase !== 'race' || !this.leaderDone) return;
-    const humansDone = this.humans.every((h) => h.finished);
+    const humansDone = this.cars.every(c=>c.finished);
     if (humansDone && !this.endAt) this.endAt = this.raceTime + 3.5;
-    if ((this.endAt && this.raceTime >= this.endAt) || this.raceTime > this.leaderDone + 45) this.finishRace();
+    if ((this.endAt && this.raceTime >= this.endAt) || this.raceTime > this.leaderDone + 180) this.finishRace();
   }
   finishRace() {
     const L = this.track.L, total = this.cfg.laps * L;
