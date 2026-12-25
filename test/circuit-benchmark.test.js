@@ -10,3 +10,5 @@ test('all four circuits and 22-car simulation',()=>{
  console.table(rows);assert.equal(rows.length,4);for(const r of rows){assert.ok(Math.abs(r.length-r.expected)<0.01);assert.ok(r.gap<0.1);assert.equal(r.cars,22);assert.ok(r.finite&&r.zones>0&&r.max>100);}
 });
 test('aerodynamic drag grows quadratically and reduces in straight mode',()=>{assert.ok(vm.runInContext('aeroDrag(80)>aeroDrag(40)*3 && aeroDrag(80,true)<aeroDrag(80) && aeroDrag(80,false,true)<aeroDrag(80)',ctx));});
+
+test('surface grip and procedural track properties',()=>{assert.ok(vm.runInContext(`TRACKS.every(def=>{const t=buildTrack(def),r=new Race(t,{players:[],laps:1,seed:42});const c={s:0,d:t.lineAt(0)};const base=r.surfaceGrip(c);r.rubber[0]=1;const changed=r.surfaceGrip(c);return t.bank.every(Number.isFinite)&&t.bump.every(Number.isFinite)&&t.kerbType.some(x=>x===2)&&(def.wet?changed<base:changed>base);})`,ctx));});
