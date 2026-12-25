@@ -1993,7 +1993,9 @@ class Race {
     let k = c.steer * (1-0.06*((c.setup?.diffLock??1)-1)*throttle) * (1-0.65*(c.steeringDamage||0)) * kmax * clamp(1-0.035*Math.abs(c.loadTransfer),0.8,1);
     const demand = c.v * c.v * Math.abs(k);
     const usage=clamp(Math.max(aEng,Math.min(brakeDemand,brakeLimit))/Math.max(1,brakeLimit),0,0.98);
-    const available=Math.max(0.1,latMax*Math.sqrt(1-usage*usage)*(1-0.45*c.locked)*(1-0.08*aero.wake));
+    const recoverySteer=offroad?clamp(1-av/15,0,1):0;
+    const combinedUsage=usage*(1-.65*recoverySteer*Math.abs(c.steer));
+    const available=Math.max(.1,latMax*Math.sqrt(1-combinedUsage*combinedUsage)*(1-.45*c.locked)*(1-.08*aero.wake),recoverySteer*2.2*(1-.65*(c.steeringDamage||0))*clamp(this.tyreCapacity(c),0,1));
     let slip = Math.max(c.locked,wheelspin*.65);
     const frontGrip=c.wheels.slice(0,2).reduce((a,w)=>a+w.grip,0)/2;
     const rearGrip=c.wheels.slice(2).reduce((a,w)=>a+w.grip,0)/2;
