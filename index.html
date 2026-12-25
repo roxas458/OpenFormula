@@ -1771,7 +1771,7 @@ class Race {
       else if (c.remote || guest) this.stepGhost(c, dt);
       else this.stepAI(c, dt);
     }
-    if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) {this.updateWheels(c,dt);if(c.surface==='road'&&c.v>10&&Math.abs(c.d-this.track.lineAt(c.s))<2){const i=Math.floor(mod(c.s,this.track.L)/this.track.ds)%this.track.N;this.rubber[i]=Math.min(1,this.rubber[i]+dt*0.025);this.water[i]=Math.max(0,this.water[i]-dt*0.12);}} }
+    if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) {if(c.finished||c.pitPhase)continue;this.updateWheels(c,dt);if(c.surface==='road'&&c.v>10&&Math.abs(c.d-this.track.lineAt(c.s))<2){const i=Math.floor(mod(c.s,this.track.L)/this.track.ds)%this.track.N;this.rubber[i]=Math.min(1,this.rubber[i]+dt*0.025);this.water[i]=Math.max(0,this.water[i]-dt*0.12);}} }
     for (const c of this.cars) {if(this.phase==='race'&&!c.finished&&(!guest||c.local))this.measure(c,dt);this.progress(c);}
     if(!guest&&this.wet&&this.phase==='race'){for(let i=0;i<this.water.length;i++)this.water[i]=Math.min(1,this.water[i]+dt*0.002);}
     this.order();
@@ -1790,12 +1790,12 @@ class Race {
       c.strategy=wetMismatch?'WEATHER':undercut?'UNDERCUT':overcut?'OVERCUT':'NORMAL';
       if(wetMismatch||c.wingDamage>.45||c.wheels.some(w=>(w.puncture||0)>.5)||c.wear>.75||(!overcut&&(undercut||c.wear>.55)))c.pitRequest=true;
     }
-    if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitLastLap=c.lapsDone;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;if(c.local&&c.v>80/3.6+1)c.pitPenalty=5;else c.pitPenalty=0;c.pitBox=c.total+Math.max(30,L*0.035);}
+    if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitLastLap=c.lapsDone;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;c.pitPenalty=0;c.pitBox=c.total+Math.max(30,L*0.035);}
     if(!c.pitPhase)return false;
     c.throttle=0;c.brake=0;
     if(c.pitPhase===1){c.v=Math.min(80/3.6,Math.max(8,c.v-12*dt));c.total=Math.min(c.pitBox,c.total+c.v*dt);if(c.total>=c.pitBox-0.01){c.pitPhase=2;c.pitTimer=2.5+(c.wingDamage>0.15?5:0)+(c.pitPenalty||0);c.pitDuration=c.pitTimer;c.v=0;}}
     else if(c.pitPhase===2){c.v=0;if(!this.cars.some(o=>o!==c&&o.team===c.team&&o.pitPhase===2&&((o.pitStart??0)<(c.pitStart??0)||((o.pitStart??0)===(c.pitStart??0)&&o.id<c.id))))c.pitTimer-=dt;if(c.pitTimer<=0){c.compound=c.pitTarget;c.wheels.forEach(w=>{w.wear=0;w.temp=65;w.puncture=0;w.dirt=0;});c.wear=0;c.tyreTemp=65;c.wingDamage=0;c.pitCount=(c.pitCount||0)+1;c.pitRequest=false;c.pitPhase=3;c.pitExit=c.total+80;}}
-    else {c.v=Math.min(80/3.6,c.v+8*dt);c.total+=c.v*dt;if(c.total>=c.pitExit){c.pitPhase=0;c.pitLoss=Math.max(0,this.raceTime-c.pitStart-(c.total-c.pitEntry)/65);c.d=this.track.hw-0.8;}}
+    else {c.v=Math.min(80/3.6,c.v+8*dt);c.total+=c.v*dt;if(c.total>=c.pitExit){c.pitPhase=0;c.net=null;c.pitRequest=false;c.pitLoss=Math.max(0,this.raceTime-c.pitStart-(c.total-c.pitEntry)/65);c.d=this.track.hw-0.8;}}
     c.s=mod(c.total,L);if(c.pitPhase)c.d=this.track.hw+2+Math.min(1,Math.max(0,(c.total-c.pitEntry)/30));this.placeOnRail(c);return true;
   }
   surfaceGrip(c) {
@@ -2243,7 +2243,7 @@ class Race {
     const c = this.car(me.id);
     if (!c || !c.remote || ![me.total,me.d,me.v,me.x,me.z,me.h,me.steer,me.best].every(Number.isFinite)) return;
     if(!this.cfg.guest&&Number.isSafeInteger(me.pitSeq)&&me.pitSeq>(c.pitSeq||0)){c.pitSeq=me.pitSeq;if(!c.pitPhase)c.pitRequest=true;}if(Number.isInteger(me.pitChoice)&&me.pitChoice>=0&&me.pitChoice<=5)c.pitChoice=me.pitChoice;
-    if(!this.cfg.guest&&c.pitPhase)return;
+    if(!this.cfg.guest&&c.pitPhase){c.net=null;return;}
     c.net = { total: me.total, d: me.d, v: me.v, x: me.x, z: me.z, h: me.h, steer: me.steer, age: 0 };
     c.best = me.best;
     for(const [key,min,max] of [['ers',0,1],['turbo',0,1],['engineTemp',65,160],['electricKW',-350,350],['iceKW',0,400],['gear',-1,8],['rpm',0,15000],['energyMode',0,2]])if(Number.isFinite(me[key]))c[key]=clamp(me[key],min,max);
@@ -2259,7 +2259,7 @@ class Race {
       if (!Array.isArray(a) || a.length < 6 || !a.slice(0,6).every(Number.isFinite)) continue;
       if (Number.isFinite(a[6])) c.damage = clamp(a[6],0,1);
       if (Number.isFinite(a[7])) c.wear = clamp(a[7],0,1);
-      if(a.length>=14){c.tyreTemp=clamp(a[8],25,150);c.brakeTemp=clamp(a[9],25,1100);c.compound=clamp(Math.round(a[10]),0,2);c.engineDamage=clamp(a[11],0,1);c.wingDamage=clamp(a[12],0,1);c.suspensionDamage=clamp(a[13],0,1);}
+      if(a.length>=14){c.tyreTemp=clamp(a[8],25,150);c.brakeTemp=clamp(a[9],25,1100);c.compound=clamp(Math.round(a[10]),0,4);c.engineDamage=clamp(a[11],0,1);c.wingDamage=clamp(a[12],0,1);c.suspensionDamage=clamp(a[13],0,1);}
       if(a.length>=26){for(let i=0;i<4;i++){const w=c.wheels[i];w.temp=clamp(a[14+i*3],25,150);w.wear=clamp(a[15+i*3],0,1);w.travel=clamp(a[16+i*3],-0.035,0.05);}c.rideHeight=0.065-c.wheels.reduce((a,w)=>a+w.travel,0)/4;}
       if(a.length>=30){c.fuel=clamp(a[26],0,110);c.bodyRoll=clamp(a[27],-0.06,0.06);c.bodyPitch=clamp(a[28],-0.07,0.07);c.locked=clamp(a[29],0,1);}
       if(a.length>=42)for(let i=0;i<4;i++){const w=c.wheels[i];w.discTemp=clamp(a[30+i*3],25,1100);w.load=clamp(a[31+i*3],0.2,4);w.slipRatio=clamp(a[32+i*3],0,1);w.grip=clamp(1-Math.abs(w.temp-90)*0.004,0.65,1)*(1-0.25*w.wear);}
@@ -2277,7 +2277,7 @@ class Race {
     if (snap.me) this.applyRemote(snap.me);
     const q=snap.correction, local=this.humans.find(c=>c.local);
     if(local&&q&&q.id===local.id&&[q.x,q.z,q.v,q.total,q.d].every(Number.isFinite)&&this.phase==='race'){
-      if(local.pitPhase){local.x=q.x;local.z=q.z;local.total=q.total;local.d=q.d;local.v=q.v;local.s=mod(q.total,this.track.L);return;}
+      if(local.pitPhase||local.wasPitPhase){local.x=q.x;local.z=q.z;local.total=q.total;local.d=q.d;local.v=q.v;local.s=mod(q.total,this.track.L);if(Number.isFinite(q.h))local.h=q.h;local.pitRequest=false;local.wasPitPhase=local.pitPhase;return;}
       const error=Math.hypot(q.x-local.x,q.z-local.z);
       if(error>15){local.x=q.x;local.z=q.z;local.total=q.total;local.d=q.d;local.v=q.v;local.s=mod(local.total,this.track.L);}
       else if(error>3){local.x=lerp(local.x,q.x,0.12);local.z=lerp(local.z,q.z,0.12);local.v=lerp(local.v,q.v,0.12);}
@@ -2298,7 +2298,7 @@ const Input = (() => {
     keys.add(e.code); if (!e.repeat) edges.add(e.code);
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => keys.clear());
+  addEventListener('blur', () => {keys.clear();edges.clear();});
 
   const SOLO = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], boost: ['Space'], ot: ['ShiftLeft', 'ShiftRight', 'KeyE'], sm: ['KeyQ'], cam: ['KeyC'], reset: ['KeyR'] };
   const P1 = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], boost: ['Space'], ot: ['ShiftLeft', 'KeyE'], sm: ['KeyQ'], cam: ['KeyC'], reset: ['KeyR'] };
