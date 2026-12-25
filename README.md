@@ -6,7 +6,7 @@
 
 An independent, browser-based Formula racing game with a custom WebGL 2.0 renderer.
 
-**[Play OpenFormula](https://pyat-ogney.onrender.com)**
+**[Play OpenFormula](https://openformula-5f8r.onrender.com)**
 
 ## Features
 
