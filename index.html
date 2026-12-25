@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Пять огней</title>
+<title>OpenFormula</title>
 <meta name="claude:search" content="Гоночная игра от первого лица по мотивам Формулы-1 сезона 2026: 11 команд, 22 пилота, четыре трассы и чемпионат. Есть кооператив вдвоём на одном экране и по сети. Неофициальная фанатская игра на русском языке.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -939,7 +939,7 @@ function buildLamp() {
 <script>
 'use strict';
 /* Окружение трассы: рельеф, полотно, барьеры, трибуны, боксы, деревья, город */
-const BOARD_TEXTS = ['ПЯТЬ ОГНЕЙ', 'СЕЗОН 2026', 'MERCEDES', 'FERRARI', 'RED BULL RACING', 'McLAREN', 'WILLIAMS', 'ASTON MARTIN', 'AUDI', 'ALPINE', 'CADILLAC', 'GRAND PRIX'];
+const BOARD_TEXTS = ['OPENFORMULA', 'СЕЗОН 2026', 'MERCEDES', 'FERRARI', 'RED BULL RACING', 'McLAREN', 'WILLIAMS', 'ASTON MARTIN', 'AUDI', 'ALPINE', 'CADILLAC', 'GRAND PRIX'];
 const boardUV = (k) => { const x = (k % 2) * 512, y = 400 + Math.floor(k / 2) * 96; return [x / 1024, y / 1024, (x + 512) / 1024, (y + 96) / 1024]; };
 
 function buildWorld(track) {
@@ -2573,7 +2573,7 @@ const UI = (() => {
     screen('home',
       h('div', { class: 'brand' },
         h('div', { class: 'five' }, h('i'), h('i'), h('i'), h('i'), h('i')),
-        h('h1', {}, 'ПЯТЬ', h('br'), 'ОГНЕЙ'),
+        h('h1', {}, 'OpenFormula'),
         h('p', { class: 'sub' }, 'Гонки от первого лица · 11 команд и 22 пилота сезона 2026')),
       h('nav', {},
         btn('Один игрок', m.solo, 'primary'),
@@ -2730,7 +2730,7 @@ const App = (() => {
       g.lineWidth = 12; g.strokeStyle = '#0b0b10'; g.lineJoin = 'round'; g.strokeText(String(d.num), x, y);
       g.fillStyle = '#fff'; g.fillText(String(d.num), x, y);
     });
-    const colors = { MERCEDES: ['#101216', '#1fd8c2'], FERRARI: ['#b50718', '#fff'], 'RED BULL RACING': ['#101a3f', '#fff'], McLAREN: ['#ff7a00', '#111'], WILLIAMS: ['#0d4fc4', '#fff'], 'ASTON MARTIN': ['#00584c', '#c6dd1a'], AUDI: ['#111', '#f2f2f2'], ALPINE: ['#0a7fd0', '#fff'], CADILLAC: ['#e9e9ec', '#111'], 'ПЯТЬ ОГНЕЙ': ['#e10f2b', '#fff'], 'СЕЗОН 2026': ['#f4f4f6', '#111'], 'GRAND PRIX': ['#0b0b12', '#ff3b52'] };
+    const colors = { MERCEDES: ['#101216', '#1fd8c2'], FERRARI: ['#b50718', '#fff'], 'RED BULL RACING': ['#101a3f', '#fff'], McLAREN: ['#ff7a00', '#111'], WILLIAMS: ['#0d4fc4', '#fff'], 'ASTON MARTIN': ['#00584c', '#c6dd1a'], AUDI: ['#111', '#f2f2f2'], ALPINE: ['#0a7fd0', '#fff'], CADILLAC: ['#e9e9ec', '#111'], 'OPENFORMULA': ['#e10f2b', '#fff'], 'СЕЗОН 2026': ['#f4f4f6', '#111'], 'GRAND PRIX': ['#0b0b12', '#ff3b52'] };
     BOARD_TEXTS.forEach((text, k) => {
       const x = (k % 2) * 512, y = 400 + Math.floor(k / 2) * 96;
       const [bg, fg] = colors[text];
