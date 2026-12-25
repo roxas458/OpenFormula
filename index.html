@@ -1716,7 +1716,7 @@ class Race {
     this.track = track; this.cfg = cfg;
     this.R = rng(cfg.seed || 1);
     this.phase = 'lights'; this.lt = 0; this.lit = 0; this.hold = 0.5 + this.R() * 1.8;
-    this.time = 0; this.raceTime = 0; this.events = []; this.fastest = null; this.sectorBest=[0,0,0]; this.leaderDone = 0; this.results = null;
+    this.debris=[];this.detached=new Set();this.time = 0; this.raceTime = 0; this.events = []; this.fastest = null; this.sectorBest=[0,0,0]; this.leaderDone = 0; this.results = null;
     this.control={flag:'GREEN',until:0,sector:-1};this.wet = !!track.def.wet;this.weather={rain:this.wet?.65:0,target:this.wet?.65:0,nextAt:75+(cfg.seed||1)%45,nextRain:this.wet?0:.75,meanWater:this.wet?.65:0,airTemp:this.wet?19:26,trackTemp:this.wet?23:39,cloud:this.wet?.8:.15,windX:2,windZ:1};
     this.rubber=new Float32Array(track.N);this.water=new Float32Array(track.N).fill(this.wet?0.65:0);
     const diff = DIFFS.find((d) => d.id === cfg.diff) || DIFFS[1];
@@ -1781,7 +1781,7 @@ class Race {
       else if (c.remote || guest) this.stepGhost(c, dt);
       else this.stepAI(c, dt);
     }
-    if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) {if(c.finished||c.pitPhase)continue;this.updateWheels(c,dt);if(c.surface==='road'&&c.v>10&&Math.abs(c.d-this.track.lineAt(c.s))<2){const i=Math.floor(mod(c.s,this.track.L)/this.track.ds)%this.track.N;this.rubber[i]=Math.min(1,this.rubber[i]+dt*0.025);this.water[i]=Math.max(0,this.water[i]-dt*0.035);}} }
+    if (this.phase !== 'lights') { if (!guest) {this.collide(dt);this.stepDebris(dt);} if (!guest) for (const c of this.cars) {if(c.finished||c.pitPhase)continue;this.updateWheels(c,dt);if(c.surface==='road'&&c.v>10&&Math.abs(c.d-this.track.lineAt(c.s))<2){const i=Math.floor(mod(c.s,this.track.L)/this.track.ds)%this.track.N;this.rubber[i]=Math.min(1,this.rubber[i]+dt*0.025);this.water[i]=Math.max(0,this.water[i]-dt*0.035);}} }
     for (const c of this.cars) {if(this.phase==='race'&&!c.finished&&(!guest||c.local))this.measure(c,dt);this.progress(c);}
     if(!guest&&this.phase==='race')this.updateWeather(dt);
     if(!guest&&this.phase==='race')this.raceControl(dt);
@@ -2216,6 +2216,12 @@ class Race {
     }
   }
 
+  stepDebris(dt){
+    for(const c of this.cars)for(let i=0;i<4;i++){const key=c.id+':'+i;if(c.wheels[i].suspDamage<.995||!Number.isFinite(c.wheels[i].suspDamage)||this.detached.has(key))continue;this.detached.add(key);const side=i%2?1:-1;this.debris.push({key,owner:c.id,i,pos:[c.x+Math.cos(c.h)*side,c.y+.36,c.z-Math.sin(c.h)*side],v:[Math.sin(c.h)*c.v+Math.cos(c.h)*side*3,2,Math.cos(c.h)*c.v-Math.sin(c.h)*side*3],floor:c.y+.36,age:0});}
+    for(const d of this.debris){d.age+=dt;d.v[1]-=9.81*dt;for(let j=0;j<3;j++)d.pos[j]+=d.v[j]*dt;if(d.pos[1]<d.floor){d.pos[1]=d.floor;d.v[1]=Math.abs(d.v[1])*.35;d.v[0]*=Math.exp(-dt*4);d.v[2]*=Math.exp(-dt*4);}
+      if(d.age>.25)for(const c of this.cars){if(c.id===d.owner||c.finished||c.pitPhase||this.raceTime<(c.debrisCooldown||0))continue;if(Math.hypot(c.x-d.pos[0],c.z-d.pos[2])<1.5&&Math.abs(c.y+.36-d.pos[1])<1){const impact=Math.hypot(Math.sin(c.h)*c.v-d.v[0],Math.cos(c.h)*c.v-d.v[2]);c.v*=.92;c.wingDamage=clamp(c.wingDamage+impact*.004,0,1);c.debrisCooldown=this.raceTime+1;d.age=12;break;}}}
+    this.debris=this.debris.filter(d=>d.age<12).slice(-88);
+  }
   measure(c,dt) {
     const now=this.raceTime,L=this.track.L,v=Math.max(0,c.v)*3.6;
     let t=c.telemetry;
@@ -2309,7 +2315,7 @@ class Race {
     for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000),r(car.tyreTemp),r(car.brakeTemp),car.compound,r(car.engineDamage,1000),r(car.wingDamage,1000),r(car.suspensionDamage,1000),...car.wheels.flatMap(w=>[r(w.temp),r(w.wear,1000),r(w.travel,10000)]),r(car.fuel,100),r(car.bodyRoll,1000),r(car.bodyPitch,1000),r(car.locked,1000),...car.wheels.flatMap(w=>[r(w.discTemp),r(w.load,1000),r(w.slipRatio,1000)]),r(car.ers,1000),r(car.turbo,1000),r(car.engineTemp),r(car.electricKW),r(car.iceKW),car.gear,r(car.rpm),car.energyMode,r(car.yawRate,1000),r(car.lateralSlip,1000),...car.wheels.flatMap(w=>[r(w.camber||0,1000),r(w.suspDamage||0,1000),r(w.hub||0,1000)]),r(car.bottoming||0,1000),...['rearDamage','floorDamage','steeringDamage','gearDamage'].map(k=>r(car[k]||0,1000)),...car.wheels.map(w=>r(w.puncture||0,1000)),car.compound,car.pitPhase||0,car.pitCount||0,r(car.pitTimer||0,100),r(car.pitDuration||0,100)];
     const h = this.humans.find((x) => x.local);
     const remote = this.humans.find(x=>x.remote);
-    return { weather:{...this.weather},control:{...this.control},penalties:Object.fromEntries(this.cars.map(c=>[c.id,[c.trackWarnings||0,c.penalty||0,c.blueFlag?1:0,c.disqualified?1:0,c.retired?1:0]])),surface:Array.from({length:64},(_,i)=>{const j=Math.floor(i*this.track.N/64);return [r(this.water[j],100),r(this.rubber[j],100)];}),sectorBest:this.sectorBest.slice(), correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
+    return { debris:this.debris.map(d=>({...d,pos:d.pos.slice(),v:d.v.slice()})),weather:{...this.weather},control:{...this.control},penalties:Object.fromEntries(this.cars.map(c=>[c.id,[c.trackWarnings||0,c.penalty||0,c.blueFlag?1:0,c.disqualified?1:0,c.retired?1:0]])),surface:Array.from({length:64},(_,i)=>{const j=Math.floor(i*this.track.N/64);return [r(this.water[j],100),r(this.rubber[j],100)];}),sectorBest:this.sectorBest.slice(), correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
   }
   playerState(h) {
     const r = (x, k = 100) => Math.round(x * k) / k;
@@ -2328,6 +2334,7 @@ class Race {
   }
   applyHost(snap) {
     if (!snap || !snap.c) return;
+    if(Array.isArray(snap.debris))this.debris=snap.debris.slice(0,88).filter(d=>d&&[0,1,2,3].includes(d.i)&&Array.isArray(d.pos)&&d.pos.length===3&&d.pos.every(Number.isFinite)&&Number.isFinite(d.age));
     if(snap.weather&&['rain','target','nextAt','nextRain','meanWater'].every(k=>Number.isFinite(snap.weather[k]))){this.weather={...snap.weather};this.wet=this.weather.rain>.035;}
     if(snap.control&&['GREEN','YELLOW','SC','VSC','RESTART','RED'].includes(snap.control.flag))this.control={...snap.control};
     for(const c of this.cars){const p=snap.penalties?.[c.id];if(Array.isArray(p)&&p.every(Number.isFinite)){c.trackWarnings=p[0];c.penalty=p[1];c.blueFlag=!!p[2];c.disqualified=!!p[3];c.retired=!!p[4];}}
@@ -3095,9 +3102,7 @@ const App = (() => {
     const tint = race.wet ? hex(COMPOUNDS.I.color) : hex(COMPOUNDS.M.color);
     const cars = race.cars.map((c) => ({ c, M: carMatrix(c) }));
     cars.forEach((x) => { x.items = [{ mesh: bodyOf(x.c.id,x.c.wingDamage>=.9,(x.c.rearDamage||0)>=.9), model: x.M }, ...wheelItems(x.M, x.c, tint),...crewItems(x.M,x.c)]; });
-    for(const {c,M} of cars)for(const [i,[x,y,z,front]] of WHEELS.entries()){const key=c.id+':'+i;if((c.wheels[i].suspDamage||0)>=.995&&!detached.has(key)){detached.add(key);const pos=M4.point(M,[x,y,z]);debris.push({pos,v:[Math.sin(c.h)*c.v+Math.cos(c.h)*Math.sign(x)*3,2,Math.cos(c.h)*c.v-Math.sin(c.h)*Math.sign(x)*3],floor:c.y+.36,age:0,mesh:front?common.wf:common.wr});}}
-    for(let i=debris.length-1;i>=0;i--){const d=debris[i];d.age+=dt;if(d.age>12){debris.splice(i,1);continue;}d.v[1]-=9.81*dt;for(let j=0;j<3;j++)d.pos[j]+=d.v[j]*dt;if(d.pos[1]<d.floor){d.pos[1]=d.floor;d.v[1]=Math.abs(d.v[1])*.35;d.v[0]*=.88;d.v[2]*=.88;}}
-    const debrisItems=debris.map(d=>({mesh:d.mesh,model:M4.mul(M4.translate(...d.pos),M4.rotX(d.age*8))}));
+    const debrisItems=race.debris.map(d=>({mesh:d.i<2?common.wf:common.wr,model:M4.mul(M4.translate(...d.pos),M4.rotX(d.age*8))}));
     const lamps = scene.lamps.map((m, k) => ({ mesh: common.lamp, model: m, tint: race.phase === 'lights' && race.lit > k ? [7, 0.12, 0.06] : [0.05, 0.006, 0.006] }));
     const views = [];
     const vh = locals.length > 1 ? Math.floor(H / 2) : H;
