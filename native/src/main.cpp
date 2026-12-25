@@ -1,7 +1,6 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <bgfx/bgfx.h>
-#include <bgfx/platform.h>
 #include "scene.hpp"
 #include <fstream>
 #include <filesystem>
@@ -10,9 +9,9 @@ static bgfx::ShaderHandle loadShader(const std::filesystem::path& path){
  std::ifstream f(path,std::ios::binary|std::ios::ate);
  if(!f)return BGFX_INVALID_HANDLE;
  auto size=f.tellg();if(size<=0||size>16*1024*1024)return BGFX_INVALID_HANDLE;
- auto mem=bgfx::alloc(static_cast<uint32_t>(size));f.seekg(0);
- if(!f.read(reinterpret_cast<char*>(mem->data),static_cast<std::streamsize>(size))){bgfx::release(mem);return BGFX_INVALID_HANDLE;}
- return bgfx::createShader(mem);
+ std::vector<char> bytes(static_cast<size_t>(size));f.seekg(0);
+ if(!f.read(bytes.data(),static_cast<std::streamsize>(size)))return BGFX_INVALID_HANDLE;
+ return bgfx::createShader(bgfx::copy(bytes.data(),static_cast<uint32_t>(bytes.size())));
 }
 
 #include <cstdint>
