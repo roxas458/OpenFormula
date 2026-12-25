@@ -2318,7 +2318,7 @@ const Sound = (() => {
 /* Игра по сети через «комнату» опубликованной страницы: всё передаётся в presence (только актуальное состояние).
    Всё, что приходит от другого игрока, считается недоверенными данными. */
 const Net = (() => {
- let ws=null, listener=null, list=[], id=null, code=null, ping=null;
+ let ws=null, listener=null, list=[], id=null, code=null, ping=null, token=null, retry=null, deadline=0;
  function chooseRoom(){
  return new Promise(resolve=>{
  const d=document.createElement('dialog');
@@ -2338,7 +2338,7 @@ const Net = (() => {
  function refreshStatus(){
  if(!id||!code){badge?.remove();badge=null;return;}
  if(!badge){badge=document.createElement('button');badge.type='button';badge.style.cssText='position:fixed;right:12px;bottom:12px;z-index:9999;background:#141820;color:white;border:1px solid #596170;border-radius:8px;padding:8px;font:12px system-ui';badge.title='Копировать код комнаты';badge.onclick=async()=>{try{await navigator.clipboard.writeText(code);badge.title='Код скопирован';}catch{badge.title='Код: '+code;}};document.body.append(badge);}
- badge.textContent='Комната '+code+' · '+(ping===null?'измерение пинга':ping+' мс');
+ badge.textContent='Комната '+code+' · '+(ws?.readyState!==1?'переподключение…':ping===null?'измерение пинга':ping+' мс');
  }
  async function init(){
    const answer=await chooseRoom();
@@ -2350,17 +2350,26 @@ const Net = (() => {
      const timer=setTimeout(()=>{socket.close();finish(false);},90000);
      socket.onopen=()=>socket.send(JSON.stringify(answer.trim()?{type:'join',code:answer.trim()}:{type:'create'}));
      socket.onmessage=e=>{if(ws!==socket)return;let m;try{m=JSON.parse(e.data);}catch{return;}
-       if(m.type==='welcome'){id=m.id;code=m.code;refreshStatus();finish(true);}
+       if(m.type==='welcome'){id=m.id;code=m.code;token=m.token;refreshStatus();finish(true);}
        if(m.type==='peers'){list=m.peers;listener?.();}
        if(m.type==='error'){alert(m.message==='Room full'?'Комната заполнена':'Комната не найдена');socket.close();finish(false);}
        if(m.type==='pong'){ping=Date.now()-m.t;refreshStatus();}
      };
-     socket.onclose=()=>{finish(false);if(ws===socket){ws=null;list=[];id=null;refreshStatus();listener?.();}};
+     socket.onclose=()=>{finish(false);if(ws===socket){ws=null;if(token&&id){deadline=Date.now()+55000;refreshStatus();reconnect();}else{list=[];id=null;refreshStatus();listener?.();}}};
      socket.onerror=()=>finish(false);
    });
  }
+ function reconnect(){
+ if(!token)return;
+ if(Date.now()>deadline){token=null;id=null;list=[];refreshStatus();listener?.();return;}
+ retry=setTimeout(()=>{if(!token)return;const socket=new WebSocket('wss://pyat-ogney-multiplayer.onrender.com');ws=socket;let resumed=false;const timeout=setTimeout(()=>socket.close(),8000);
+ socket.onopen=()=>socket.send(JSON.stringify({type:'resume',code,token}));
+ socket.onmessage=e=>{if(ws!==socket)return;let m;try{m=JSON.parse(e.data);}catch{return;}if(m.type==='welcome'){clearTimeout(timeout);resumed=true;refreshStatus();}if(m.type==='peers'){list=m.peers;listener?.();}if(m.type==='pong'){ping=Date.now()-m.t;refreshStatus();}if(m.type==='error')socket.close();};
+ socket.onclose=()=>{clearTimeout(timeout);if(ws!==socket)return;ws=null;if(resumed)deadline=Date.now()+55000;refreshStatus();reconnect();};socket.onerror=()=>socket.close();
+ },1500);
+ }
  setInterval(()=>{if(ws?.readyState===1)ws.send(JSON.stringify({type:'ping',t:Date.now()}));},3000);
- return {init,peers:()=>list.filter(p=>p.peer!==id),set(patch){if(ws?.readyState===1&&ws.bufferedAmount<262144)ws.send(JSON.stringify({type:'presence',patch}));},listen(fn){listener=fn;},leave(){listener=null;const old=ws;ws=null;list=[];id=null;code=null;ping=null;refreshStatus();old?.close();},get ready(){return ws?.readyState===1&&!!id;},get self(){return id;},get code(){return code;},get ping(){return ping;}};
+ return {init,peers:()=>list.filter(p=>p.peer!==id),set(patch){if(ws?.readyState===1&&ws.bufferedAmount<262144)ws.send(JSON.stringify({type:'presence',patch}));},listen(fn){listener=fn;},leave(){listener=null;clearTimeout(retry);token=null;const old=ws;if(old?.readyState===1)old.send(JSON.stringify({type:'leave'}));ws=null;list=[];id=null;code=null;ping=null;refreshStatus();old?.close();},get ready(){return !!id&&(ws?.readyState===1||!!token);},get self(){return id;},get code(){return code;},get ping(){return ping;}};
 })();
 </script>
 <script>
