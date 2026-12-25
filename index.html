@@ -1844,7 +1844,7 @@ class Race {
 
     /* продольная динамика */
     const v = c.v, av = Math.abs(v);
-    const aEng = throttle * Math.min((14 + 0.0015 * v * v) * gripScale, power / Math.max(av, 8));
+    const aEng = (c.fuel>0?throttle:0) * Math.min((14 + 0.0015 * v * v) * gripScale, power / Math.max(av, 8));
     let drag = (c.sm ? 0.00094 : 0.00115) * (slipstream ? 0.8 : 1) * v * v + 0.25;
     if (c.surface === 'gravel') drag += 8 + 0.13 * av; else if (c.surface === 'grass') drag += 3 + 0.05 * av;
     const slope = at.slope * Math.cos(angDiff(c.h, at.h));
@@ -1982,10 +1982,12 @@ class Race {
     if (c.finished) vlim = Math.min(vlim, 45);
     if (c.v < vlim) c.v = Math.min(vlim, c.v + accel * dt);
     else c.v = Math.max(vlim, c.v - brakeDecel(c.v) * (this.wet ? 0.75 : 0.95) * dt);
+    c.longG=(c.v-pv)/Math.max(dt,0.001)/9.81;
     c.throttle = c.v >= pv ? 1 : 0; c.brake = c.v < pv - brakeDecel(c.v) * 0.3 * dt ? 1 : 0;
     const latRate = 4.2 * clamp(c.v / 25, 0.05, 1);
     const dd = clamp((target - c.d) * 1.6, -latRate, latRate);
     c.latV = lerp(c.latV || 0, dd, Math.min(1, dt * 5));
+    c.latG=clamp((c.latV||0)*0.25,-5,5);
     c.d = clamp(c.d + c.latV * dt, -maxD - 0.3, maxD + 0.3);
     c.total += c.v * dt;
     this.placeOnRail(c);
@@ -3152,7 +3154,7 @@ const App = (() => {
         if (online) { online(); return; }
         const list = playerList();
         if (settings.champ) {
-          champ = { round: 0, points: {}, players: list, laps: settings.laps, diff: settings.diff, grid: settings.grid };
+          champ = { round: 0, points: {}, players: list, laps: settings.laps, diff: settings.diff, grid: settings.grid, compound:settings.compound };
           save('openformula-champ', champ);
           startRace(raceCfg(list, { champ: true }), { champ: true });
         } else startRace(raceCfg(list));
@@ -3167,7 +3169,7 @@ const App = (() => {
   function cleanCfg(c) {
     if (!c || typeof c !== 'object') return null;
     if (!TRACKS.some((t) => t.id === c.trackId) || !driverById(c.driver) || !DIFFS.some((d) => d.id === c.diff)) return null;
-    return { trackId: c.trackId, driver: c.driver, diff: c.diff, laps: [1, 3, 5, 10].includes(c.laps) ? c.laps : 3, grid: ['pace', 'mid', 'back'].includes(c.grid) ? c.grid : 'mid' };
+    return { trackId: c.trackId, driver: c.driver, diff: c.diff, laps: [1, 3, 5, 10].includes(c.laps) ? c.laps : 3, grid: ['pace', 'mid', 'back'].includes(c.grid) ? c.grid : 'mid', compound:[0,1,2].includes(c.compound)?c.compound:1 };
   }
   const cfgText = (c) => `${driverById(c.driver).name} · ${driverById(c.driver).team.name} · ${trackById(c.trackId).name} · кругов: ${c.laps} · ${DIFFS.find((d) => d.id === c.diff).name}`;
 
