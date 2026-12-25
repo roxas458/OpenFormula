@@ -18,3 +18,8 @@ test('hybrid deployment and regeneration conserve bounded battery state',()=>{co
 const yawSource=html.slice(html.indexOf('  integrateYaw(c,'),html.indexOf('  project(c, dt) {'));
 const handling=vm.runInNewContext('({'+yawSource+'})',{clamp:(v,a,b)=>Math.max(a,Math.min(b,v))});
 test('yaw responds progressively and remains bounded',()=>{const c={v:50,fuel:20,yawRate:0,h:0};handling.integrateYaw(c,0.01,20,1/120);assert.ok(c.yawRate<0&&c.yawRate>-0.5);for(let i=0;i<240;i++)handling.integrateYaw(c,0.01,20,1/120);assert.ok(Math.abs(c.yawRate+0.5)<0.01);c.v=0;for(let i=0;i<120;i++)handling.integrateYaw(c,0,20,1/120);assert.ok(Math.abs(c.yawRate)<0.01);});
+
+const measureSource=html.slice(html.indexOf('  measure(c,dt) {'),html.indexOf('  progress(c) {'));
+const telemetry=vm.runInNewContext('({'+measureSource+'})');
+test('sector crossings and lap consumption',()=>{telemetry.track={L:300};telemetry.sectorBest=[0,0,0];const c={v:0,total:-1,fuel:10,electricKW:100,brake:0};telemetry.raceTime=0;telemetry.measure(c,0);for(let i=1;i<=31;i++){telemetry.raceTime=i;c.total=i*10-1;c.v=10;c.fuel-=0.01;telemetry.measure(c,1);}assert.ok(c.telemetry.last);assert.ok(c.telemetry.last.sectors.every(x=>Math.abs(x-10)<0.001));assert.ok(telemetry.sectorBest.every(x=>x>0));assert.ok(c.telemetry.last.fuel>0);});
+test('acceleration threshold interpolation',()=>{telemetry.track={L:3000};telemetry.sectorBest=[0,0,0];const c={v:0,total:0,fuel:10,electricKW:0,brake:0};telemetry.raceTime=0;telemetry.measure(c,0);telemetry.raceTime=4;c.v=120/3.6;c.total=60;telemetry.measure(c,4);assert.ok(Math.abs(c.telemetry.accel[0]-10/3)<0.001);});
