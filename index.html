@@ -1325,8 +1325,8 @@ void main(){
  else if(m==13){alb=uTint;}
  else if(m==15){gloss=.2;}
  float wet=0.;
- if(uWet>.5&&(m==1||m==3||m==15||m==4||m==2)){float pud=smoothstep(.5,.74,noise(vW.xz*.09)+.25*noise(vW.xz*.41)-.1);alb*=mix(.66,.45,pud);
-   if(m==2||m==4)gloss=.15;else{gloss=mix(.5,.95,pud);wet=1.;}}
+ if(uWet>.01&&(m==1||m==3||m==15||m==4||m==2)){float basin=noise(vW.xz*.09)+.25*noise(vW.xz*.41)-.1;float pud=smoothstep(.95-uWet*.65,1.08-uWet*.65,basin)*smoothstep(.08,.35,uWet);alb*=mix(1.,mix(.72,.42,pud),uWet);
+   if(m==2||m==4)gloss=mix(gloss,.15,uWet);else{gloss=mix(gloss,mix(.55,.98,pud),uWet);wet=max(uWet,pud);}}
  float ndl=max(dot(N,uSun),0.);float sh=(ndl>0.&&uShadowOn>.5)?shadowAt():1.;
  vec3 col=alb*(mix(uAmbG,uAmbS,N.y*.5+.5)+uSunCol*ndl*sh);
  if(uNight>.5){col*=.82+.34*smoothstep(-.4,1.,sin(vW.x*.14)*sin(vW.z*.14));col+=alb*(vec3(.55,.08,.45)*noise(vW.xz*.018)+vec3(.05,.35,.6)*noise(vW.zx*.015+5.))*.22;}
@@ -1885,7 +1885,7 @@ class Race {
     const prior=c.wheels.map(w=>w.travel);const speed=Math.abs(c.v), long=clamp(c.longG||0,-4,4), lat=clamp(c.latG||0,-5,5);
     for(let i=0;i<4;i++){const w=c.wheels[i], front=i<2, left=i%2===0;
       w.load=clamp(1+(front?-long:long)*0.12+(left?lat:-lat)*0.09+ (front?aero.front:aero.rear)/(800*9.81/2),0.2,4);
-      const T=this.track;let contact=1,kerbContact=c.kerbOn;if(T&&this.water){const ss=c.s+(front?1.75:-1.65),dd=c.d+(left?-0.8:0.8),j=Math.floor(mod(ss,T.L)/T.ds)%T.N;const outside=Math.abs(dd)>T.hw+0.25;kerbContact=!!T.kerb[j]&&Math.abs(dd)>T.hw-0.4&&Math.abs(dd)<T.hw+1.5;const dirt=outside&&!kerbContact&&T.def.runoff>=3;w.dirt=clamp((w.dirt||0)+dt*(dirt?0.8:-0.15),0,1);const water=this.water[j];w.aquaplane=clamp((speed-[32,34,36,43,50][c.compound??1])/45,0,1)*water*[1,1,.95,.55,.3][c.compound??1];contact=(dirt?0.48:kerbContact?0.88:1)*(1-0.35*w.dirt)*(1-0.55*w.aquaplane);w.contactArea=w.load*800*9.81/4/(160000+20000*(c.setup?.pressure??1));contact*=1-0.025*Math.abs((c.setup?.pressure??1)-1);w.contactGrip=contact;}
+      const T=this.track;let contact=1,kerbContact=c.kerbOn;if(T&&this.water){const ss=c.s+(front?1.75:-1.65),dd=c.d+(left?-0.8:0.8),j=Math.floor(mod(ss,T.L)/T.ds)%T.N;const outside=Math.abs(dd)>T.hw+0.25;kerbContact=!!T.kerb[j]&&Math.abs(dd)>T.hw-0.4&&Math.abs(dd)<T.hw+1.5;const dirt=outside&&!kerbContact&&T.def.runoff>=3;w.dirt=clamp((w.dirt||0)+dt*(dirt?0.8:-0.15),0,1);const water=this.water[j];const threshold=[32,34,36,43,50][c.compound??1]*Math.sqrt(clamp(w.load,.3,2))*(.85+.15*(c.setup?.pressure??1));const hydro=clamp((speed-threshold)/35,0,1)*Math.pow(water,1.4)*[1,1,.95,.55,.3][c.compound??1];w.aquaplane=clamp((w.aquaplane||0)+(hydro-(w.aquaplane||0))*Math.min(1,dt*8),0,1);contact=(dirt?0.48:kerbContact?0.88:1)*(1-0.35*w.dirt)*(1-0.55*w.aquaplane);w.contactArea=w.load*800*9.81/4/(160000+20000*(c.setup?.pressure??1));contact*=1-0.025*Math.abs((c.setup?.pressure??1)-1);w.contactGrip=contact;}
       const target=clamp((w.load-1)*0.018+(kerbContact?0.008+0.006*Math.sin(c.total*12+i)*(this.track?.kerbType?.[Math.floor(mod(c.s,this.track.L)/this.track.ds)]===2?1.6:1):0)+(this.track?.bump?.[Math.floor(mod(c.s,this.track.L)/this.track.ds)]||0),-0.025,0.045);
       const steps=Math.max(1,Math.ceil(dt/0.004)), h=dt/steps;
       const sprung=(800+(c.fuel||0)-4*18)/4,unsprung=18,k=42000*(0.8+0.2*(c.setup?.spring??1))*(1-0.45*(w.suspDamage||0)),damper=3200*(1-0.5*(w.suspDamage||0));
@@ -3016,7 +3016,7 @@ const App = (() => {
       const fx = Math.sin(c.h), fz = Math.cos(c.h), v = Math.abs(c.v);
       const rear = (side, y = 0.15) => [c.x - fx * 2.1 - fz * side, c.y + y, c.z - fz * 2.1 + fx * side];
       const puff = (pos, col, size, grow, life, up = 0.8, spread = 2) => emit({ x: pos[0], y: pos[1], z: pos[2], vx: fx * v * 0.35 + (Math.random() - 0.5) * spread, vy: up * Math.random(), vz: fz * v * 0.35 + (Math.random() - 0.5) * spread, t: 0, life, size, grow, col, g: 0 });
-      if (wet && v > 18 && Math.random() < dt * (c.local ? 15 : 45)*clamp((race.water[Math.floor(mod(c.s,race.track.L)/race.track.ds)%race.track.N]||0)*2,0,1)) puff(rear((Math.random() - 0.5) * 1.6), [0.55, 0.6, 0.68, 0.16], 0.45, 3.4, 0.7, 2.6);
+      if(wet&&v>18){const water=race.water[Math.floor(mod(c.s,race.track.L)/race.track.ds)%race.track.N]||0;const rate=clamp(water*2,0,1)*clamp(v/65,0,1)*(dist<60?45:12);if(Math.random()<dt*rate)for(const side of [-.78,.78])puff(rear(side),[.55,.6,.68,.12+.14*water],.28+water*.35,2.4+water*2,.55+water*.4,1.8+water*2);}
       if(c.locked>0.1&&v>8&&Math.random()<dt*60*c.locked)puff([c.x+fx*1.6+(Math.random()<0.5?-1:1)*fz*0.8,c.y+0.25,c.z+fz*1.6-(Math.random()<0.5?-1:1)*fx*0.8],[0.8,0.8,0.82,0.38],0.35,2.8,0.8,1.5);
       if (c.slip > 0.35 && v > 4 && Math.random() < dt * 45) puff(rear(Math.random() < 0.5 ? 0.8 : -0.8), [0.75, 0.75, 0.78, 0.22], 0.3, 2.2, 0.8, 1.2);
       if ((c.surface === 'gravel' || c.surface === 'grass') && v > 8 && Math.random() < dt * 40) puff(rear(Math.random() < 0.5 ? 0.8 : -0.8), c.surface === 'gravel' ? [0.55, 0.43, 0.25, 0.45] : [0.22, 0.28, 0.1, 0.35], 0.3, 2.4, 0.7, 2.4, 4);
@@ -3074,7 +3074,7 @@ const App = (() => {
   /* ---------- отрисовка ---------- */
   function renderRace(dt) {
     const [W, H] = GFX.resize();
-    const cloud=race.weather.cloud??0;const env={...scene.env,sunCol:scene.env.sunCol.map(x=>x*(1-.65*cloud)),zenith:scene.env.zenith.map(x=>x*(1-.35*cloud)+.12*cloud),horizon:scene.env.horizon.map(x=>x*(1-.3*cloud)+.1*cloud),fog:scene.env.fog*(1+3*race.weather.rain),wet:race.weather.meanWater};
+    const cloud=race.weather.cloud??0;const env={...scene.env,sunCol:scene.env.sunCol.map(x=>x*(1-.65*cloud)),zenith:scene.env.zenith.map(x=>x*(1-.35*cloud)+.12*cloud),horizon:scene.env.horizon.map(x=>x*(1-.3*cloud)+.1*cloud),clouds:Math.max(scene.env.clouds*.35,cloud),fog:scene.env.fog*(1+3*race.weather.rain),wet:race.weather.meanWater};
     const tint = race.wet ? hex(COMPOUNDS.I.color) : hex(COMPOUNDS.M.color);
     const cars = race.cars.map((c) => ({ c, M: carMatrix(c) }));
     cars.forEach((x) => { x.items = [{ mesh: bodyOf(x.c.id), model: x.M }, ...wheelItems(x.M, x.c, tint),...crewItems(x.M,x.c)]; });
