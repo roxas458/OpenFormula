@@ -18,7 +18,7 @@ if(msg.type==='create'){if(rooms.size>=1000)return ws.close(1013,'Server full');
 else if(msg.type==='join'){room=rooms.get(String(msg.code).toUpperCase());if(!room){ws.send(JSON.stringify({type:'error',message:'Room not found'}));return;}}
 else return;
 if(room.members.size>=2){ws.send(JSON.stringify({type:'error',message:'Room full'}));return;}
-member={id:randomBytes(12).toString('hex'),ws,token:randomBytes(24).toString('hex'),presence:{g:'five-lights'}};room.members.set(member.id,member);ws.send(JSON.stringify({type:'welcome',code:room.code,id:member.id,token:member.token}));broadcast(room);return;
+member={id:randomBytes(12).toString('hex'),ws,token:randomBytes(24).toString('hex'),presence:{g:'openformula'}};room.members.set(member.id,member);ws.send(JSON.stringify({type:'welcome',code:room.code,id:member.id,token:member.token}));broadcast(room);return;
 }
 if(member.ws!==ws)return;
 if(msg.type==='leave'){room.members.delete(member.id);member=null;if(!room.members.size)rooms.delete(room.code);else broadcast(room);ws.close();return;}
