@@ -2318,29 +2318,28 @@ const Sound = (() => {
 /* Игра по сети через «комнату» опубликованной страницы: всё передаётся в presence (только актуальное состояние).
    Всё, что приходит от другого игрока, считается недоверенными данными. */
 const Net = (() => {
-  const APP = 'five-lights';
-  let room = null, listener = null, tried = null, unsub = null;
-
-  function init() {
-    if (!tried) tried = (async () => {
-      try { room = window.claude && window.claude.use ? await window.claude.use('room') : null; } catch (e) { room = null; }
-      if (room) {
-        unsub = room.onPeers(() => listener && listener(), () => { room = null; if (listener) listener(); });
-      }
-      return !!room;
-    })();
-    return tried;
-  }
-  const peers = () => (room ? room.peers().filter((p) => !p.sameTab && p.presence && p.presence.g === APP) : []);
-  return {
-    init,
-    peers,
-    set(patch) { if (room) room.presence({ g: APP, ...patch }).catch(() => {}); },
-    listen(fn) { listener = fn; },
-    leave() { listener = null; if (room) room.presence({ role: null, to: null, st: null, start: null, res: null, cfg: null, ready: null }).catch(() => {}); },
-    get ready() { return !!room; },
-    get self() { const me = room && room.peers().find((p) => p.sameTab); return me ? me.peer : null; },
-  };
+ let ws=null, listener=null, list=[], id=null, code=null, ping=null;
+ function init(){
+   const answer=prompt('Введите код комнаты друга или оставьте пустым для создания комнаты:', '');
+   if(answer===null)return Promise.resolve(false);
+   return new Promise(resolve=>{
+     const socket=new WebSocket('wss://pyat-ogney-multiplayer.onrender.com');
+     ws=socket;let done=false;
+     const finish=ok=>{if(done)return;done=true;clearTimeout(timer);resolve(ok);};
+     const timer=setTimeout(()=>{socket.close();finish(false);},90000);
+     socket.onopen=()=>socket.send(JSON.stringify(answer.trim()?{type:'join',code:answer.trim()}:{type:'create'}));
+     socket.onmessage=e=>{if(ws!==socket)return;let m;try{m=JSON.parse(e.data);}catch{return;}
+       if(m.type==='welcome'){id=m.id;code=m.code;finish(true);}
+       if(m.type==='peers'){list=m.peers;listener?.();}
+       if(m.type==='error'){alert(m.message==='Room full'?'Комната заполнена':'Комната не найдена');socket.close();finish(false);}
+       if(m.type==='pong')ping=Date.now()-m.t;
+     };
+     socket.onclose=()=>{finish(false);if(ws===socket){ws=null;list=[];id=null;listener?.();}};
+     socket.onerror=()=>finish(false);
+   });
+ }
+ setInterval(()=>{if(ws?.readyState===1)ws.send(JSON.stringify({type:'ping',t:Date.now()}));},3000);
+ return {init,peers:()=>list.filter(p=>p.peer!==id),set(patch){if(ws?.readyState===1&&ws.bufferedAmount<262144)ws.send(JSON.stringify({type:'presence',patch}));},listen(fn){listener=fn;},leave(){listener=null;const old=ws;ws=null;list=[];id=null;code=null;old?.close();},get ready(){return ws?.readyState===1&&!!id;},get self(){return id;},get code(){return code;},get ping(){return ping;}};
 })();
 </script>
 <script>
@@ -2592,13 +2591,13 @@ const UI = (() => {
     let body;
     if (m.state === 'connecting') body = h('p', { class: 'note' }, 'Подключаемся…');
     else if (m.state === 'off') body = h('div', { class: 'panel' },
-      h('p', {}, 'Игра по сети здесь недоступна. Она работает только на опубликованной странице игры, открытой по ссылке.'),
-      h('p', {}, 'Владелец страницы должен пригласить друга через «Поделиться», а друг — войти в свой аккаунт. Публичной ссылки без входа недостаточно.'),
+      h('p', {}, 'Не удалось подключиться к сетевому серверу.'),
+      h('p', {}, 'Попробуйте снова: бесплатный сервер может запускаться до минуты.'),
       h('p', {}, 'Вдвоём можно играть и без сети — на одном экране.'),
       btn('Играть на одном экране', m.split, 'primary'));
     else if (m.state === 'list') body = [
       h('div', { class: 'panel' },
-        h('h3', {}, 'Открытые заезды'),
+        h('h3', {}, 'Комната: ' + Net.code),
         m.hosts.length ? m.hosts.map((x) => h('div', { class: 'host' }, h('span', {}, x.text), btn('Присоединиться', x.join, 'primary small'))) : h('p', { class: 'note' }, 'Пока никто не создал заезд. Создайте свой и попросите друга открыть эту же страницу.'),
         h('p', { class: 'note' }, `Сейчас в игре по сети: ${m.count + 1}`)),
       h('footer', {}, btn('Создать заезд', m.create, m.hosts.length ? '' : 'primary'))];
@@ -3123,7 +3122,7 @@ const App = (() => {
     } else if (lobby.role === 'host') {
       const guest = peers.find((p) => p.presence.role === 'guest' && p.presence.to === Net.self);
       UI.lobby({ state: 'wait', back: openLobby, title: 'Ваш заезд открыт', info: cfgText(lobby.cfg) + `. Напарник поедет за ${driverById(mateOf(lobby.cfg.driver)).name}.`,
-        status: guest ? 'Напарник подключился!' : 'Ждём напарника: пусть откроет эту страницу и выберет «Кооператив по сети».', joined: !!guest, start: hostStart });
+        status: guest ? 'Напарник подключился!' : 'Ждём напарника: передайте ему код комнаты ' + Net.code, joined: !!guest, start: hostStart });
     } else {
       const host = peers.find((p) => p.peer === lobby.hostId);
       const cfg = host && cleanCfg(host.presence.cfg);
@@ -3290,7 +3289,7 @@ const App = (() => {
     studio = { world: makeStudio(), env: makeEnv('studio') };
     bindTouch();
     applySound();
-    window.claude?.hot?.snapshot?.(() => ({ settings, champ }));
+    
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); UI.message('Графика перезапустилась', 'Браузер сбросил видеокарту. Перезагрузите игру.', 'Перезагрузить', () => location.reload()); mode = 'lost'; });
     document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'race' && !paused && session && !session.net) togglePause(); });
     home();
@@ -3304,8 +3303,7 @@ const App = (() => {
   };
 })();
 
-if (window.claude?.hot?.ready) window.claude.hot.ready(App.start);
-else App.start(window.claude?.hot?.data ?? {});
+App.start({});
 </script>
 </body>
 </html>
