@@ -2372,7 +2372,7 @@ const Net = (() => {
    const answer=await chooseRoom();
    if(answer===null)return Promise.resolve(false);
    return new Promise(resolve=>{
-     const socket=new WebSocket('wss://pyat-ogney-multiplayer.onrender.com');
+     const socket=new WebSocket('wss://openformula-multiplayer.onrender.com');
      ws=socket;let done=false;
      const finish=ok=>{if(done)return;done=true;clearTimeout(timer);resolve(ok);};
      const timer=setTimeout(()=>{socket.close();finish(false);},90000);
@@ -2390,7 +2390,7 @@ const Net = (() => {
  function reconnect(){
  if(!token)return;
  if(Date.now()>deadline){token=null;id=null;list=[];refreshStatus();listener?.();return;}
- retry=setTimeout(()=>{if(!token)return;const socket=new WebSocket('wss://pyat-ogney-multiplayer.onrender.com');ws=socket;let resumed=false;const timeout=setTimeout(()=>socket.close(),8000);
+ retry=setTimeout(()=>{if(!token)return;const socket=new WebSocket('wss://openformula-multiplayer.onrender.com');ws=socket;let resumed=false;const timeout=setTimeout(()=>socket.close(),8000);
  socket.onopen=()=>socket.send(JSON.stringify({type:'resume',code,token}));
  socket.onmessage=e=>{if(ws!==socket)return;let m;try{m=JSON.parse(e.data);}catch{return;}if(m.type==='welcome'){clearTimeout(timeout);resumed=true;refreshStatus();}if(m.type==='peers'){list=m.peers;listener?.();}if(m.type==='pong'){ping=Date.now()-m.t;refreshStatus();}if(m.type==='error')socket.close();};
  socket.onclose=()=>{clearTimeout(timeout);if(ws!==socket)return;ws=null;if(resumed)deadline=Date.now()+55000;refreshStatus();reconnect();};socket.onerror=()=>socket.close();
