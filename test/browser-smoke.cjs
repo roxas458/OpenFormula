@@ -16,6 +16,9 @@ const assert = require('node:assert/strict');
   await page.screenshot({path:'browser-artifacts/menu.png'});
   await page.locator('.of-entry').first().click();
   await page.locator('.drv').first().waitFor();
+  assert.equal(await page.locator('.drv').count(),22);
+  for(let i=0;i<22;i++){await page.locator('.drv').nth(i).click();assert.ok(await page.locator('.dp-age').innerText());assert.equal(await page.locator('.dp-compare-row').count(),4);}
+  await page.screenshot({path:'browser-artifacts/driver-profile.png'});
   await page.locator('#next').click();
   await page.locator('.track').first().waitFor();
   await page.screenshot({path:'browser-artifacts/setup.png'});
