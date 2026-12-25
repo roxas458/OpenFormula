@@ -1780,7 +1780,16 @@ class Race {
   pitStep(c,inp,dt) {
     const L=this.track.L,water=this.water[Math.floor(mod(c.s,L)/this.track.ds)%this.track.N]||0;
     
-    if(!c.local&&!c.remote&&!c.pitPhase&&c.lapsDone+1<this.cfg.laps&&(c.pitLastLap===undefined||c.lapsDone>c.pitLastLap)&&(c.wear>(this.cars.some(o=>o!==c&&o.pos===c.pos-1&&o.total-c.total<100)?0.38:0.55)||c.wingDamage>0.45||(water>0.45&&c.compound<3)||(water<0.15&&c.compound>=3)))c.pitRequest=true;
+    if(!c.local&&!c.remote&&!c.pitPhase&&c.lapsDone+1<this.cfg.laps&&(c.pitLastLap===undefined||c.lapsDone>c.pitLastLap)){
+      const ahead=this.cars.find(o=>o.pos===c.pos-1),behind=this.cars.find(o=>o.pos===c.pos+1);
+      const gapAhead=ahead?this.gap(ahead,c):Infinity,gapBehind=behind?this.gap(c,behind):Infinity;
+      const wetMismatch=(water>0.45&&c.compound<3)||(water<0.15&&c.compound>=3)||(water>0.8&&c.compound===3);
+      const gain=Math.max(0,c.wear-.12)*8,traffic=this.cars.some(o=>o!==c&&Math.abs(o.total-(c.total-25*Math.max(20,c.v)))<100);
+      const undercut=gapAhead>0&&gapAhead<gain&&!traffic&&c.wear>.32;
+      const overcut=ahead?.pitPhase&&c.wear<.65&&gapBehind>2;
+      c.strategy=wetMismatch?'WEATHER':undercut?'UNDERCUT':overcut?'OVERCUT':'NORMAL';
+      if(wetMismatch||c.wingDamage>.45||c.wheels.some(w=>(w.puncture||0)>.5)||c.wear>.75||(!overcut&&(undercut||c.wear>.55)))c.pitRequest=true;
+    }
     if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitLastLap=c.lapsDone;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;if(c.local&&c.v>80/3.6+1)c.pitPenalty=5;else c.pitPenalty=0;c.pitBox=c.total+Math.max(30,L*0.035);}
     if(!c.pitPhase)return false;
     c.throttle=0;c.brake=0;
