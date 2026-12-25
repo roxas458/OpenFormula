@@ -1790,20 +1790,23 @@ class Race {
   }
   updateWheels(c,dt) {
     const aero=this.aeroState(c);c.aero=aero;
-    const speed=Math.abs(c.v), long=clamp(c.longG||0,-4,4), lat=clamp(c.latG||0,-5,5);
+    const prior=c.wheels.map(w=>w.travel);const speed=Math.abs(c.v), long=clamp(c.longG||0,-4,4), lat=clamp(c.latG||0,-5,5);
     for(let i=0;i<4;i++){const w=c.wheels[i], front=i<2, left=i%2===0;
       w.load=clamp(1+(front?-long:long)*0.12+(left?lat:-lat)*0.09+ (front?aero.front:aero.rear)/(800*9.81/2),0.2,4);
       const T=this.track;let contact=1,kerbContact=c.kerbOn;if(T&&this.water){const ss=c.s+(front?1.75:-1.65),dd=c.d+(left?-0.8:0.8),j=Math.floor(mod(ss,T.L)/T.ds)%T.N;const outside=Math.abs(dd)>T.hw+0.25;kerbContact=!!T.kerb[j]&&Math.abs(dd)>T.hw-0.4&&Math.abs(dd)<T.hw+1.5;const dirt=outside&&!kerbContact&&T.def.runoff>=3;w.dirt=clamp((w.dirt||0)+dt*(dirt?0.8:-0.15),0,1);const water=this.water[j];w.aquaplane=clamp((speed-35)/45,0,1)*water;contact=(dirt?0.48:kerbContact?0.88:1)*(1-0.35*w.dirt)*(1-0.55*w.aquaplane);w.contactArea=w.load*800*9.81/4/180000;w.contactGrip=contact;}
       const target=clamp((w.load-1)*0.018+(kerbContact?0.008+0.006*Math.sin(c.total*12+i)*(this.track?.kerbType?.[Math.floor(mod(c.s,this.track.L)/this.track.ds)]===2?1.6:1):0)+(this.track?.bump?.[Math.floor(mod(c.s,this.track.L)/this.track.ds)]||0),-0.025,0.045);
-      const steps=Math.max(1,Math.ceil(dt/0.008)), h=dt/steps;
-      for(let j=0;j<steps;j++){w.velocity+=(180*(target-w.travel)-22*w.velocity)*h;w.travel=clamp(w.travel+w.velocity*h,-0.035,0.05);}
+      const steps=Math.max(1,Math.ceil(dt/0.004)), h=dt/steps;
+      const sprung=(800+(c.fuel||0)-4*18)/4,unsprung=18,k=42000*(1-0.45*(w.suspDamage||0)),damper=3200*(1-0.5*(w.suspDamage||0));
+      const arb=9000*(prior[i]-prior[i^1]);w.hub??=0;w.hubV??=0;
+      for(let j=0;j<steps;j++){const force=k*(target+w.hub-w.travel)-damper*(w.velocity-w.hubV)-arb;w.velocity+=force/sprung*h;w.hubV+=(-force-180000*w.hub-1800*w.hubV)/unsprung*h;w.hub=clamp(w.hub+w.hubV*h,-0.025,0.025);w.travel+=w.velocity*h;if(w.travel>0.05||w.travel< -0.035){w.suspDamage=clamp((w.suspDamage||0)+Math.abs(w.velocity)*h*0.04,0,1);w.travel=clamp(w.travel,-0.035,0.05);w.velocity*= -0.15;}}
+      w.camber=-0.035-w.travel*1.2+(left?1:-1)*(c.bodyRoll||0);w.contactGrip=(w.contactGrip??1)*clamp(1-Math.abs(w.camber+0.035)*1.5,0.75,1)*(1-0.25*(w.suspDamage||0));
       const slip=clamp((c.slip||0)+(front?(c.brake||0)*Math.max(0,0.7-w.load): (c.throttle||0)*Math.max(0,0.8-w.load)),0,1.5);
       w.slipRatio=clamp((c.locked||0)*(front?1:0.65)+(front?0:(c.throttle||0)*Math.max(0,0.9-w.load)),0,1);w.slipAngle=Math.abs(c.lateralSlip||0);w.grip=clamp(1-Math.abs(w.temp-90)*0.004,0.65,1)*(1-0.25*w.wear)*contact;
       w.discTemp=clamp((w.discTemp??250)+((c.brake||0)*speed*(front?6:4)*(1-0.2*w.slipRatio)-((w.discTemp??250)-25)*(0.08+speed*0.001))*dt,25,1100);
       w.temp=clamp(w.temp+(speed*0.12*w.load+slip*18+w.slipRatio*25-(w.temp-25)*0.12)*dt,25,150);
       w.wear=clamp(w.wear+speed*dt/25000*[1.35,1,0.72][c.compound]*(1+slip+Math.max(0,w.temp-100)/50),0,1);
     }
-    c.tyreTemp=c.wheels.reduce((a,w)=>a+w.temp,0)/4;c.wear=c.wheels.reduce((a,w)=>a+w.wear,0)/4;c.rideHeight=0.065-c.wheels.reduce((a,w)=>a+w.travel,0)/4;
+    c.tyreTemp=c.wheels.reduce((a,w)=>a+w.temp,0)/4;c.wear=c.wheels.reduce((a,w)=>a+w.wear,0)/4;c.rideHeight=0.065-c.wheels.reduce((a,w)=>a+w.travel,0)/4;c.bottoming=clamp((0.027-c.rideHeight)/0.012,0,1);c.heave=lerp(c.heave||0,c.bottoming*Math.sin((c.total||0)*0.45)*0.004,1-Math.exp(-dt*12));c.rideHeight=Math.max(0.012,c.rideHeight+c.heave);c.suspensionDamage=Math.max(c.suspensionDamage||0,c.wheels.reduce((a,w)=>a+(w.suspDamage||0),0)/4);
     c.bodyRoll=lerp(c.bodyRoll,clamp(-lat*0.009,-0.06,0.06),1-Math.exp(-dt*8));c.bodyPitch=lerp(c.bodyPitch,clamp(long*0.012,-0.07,0.07),1-Math.exp(-dt*8));c.fuel=Math.max(0,c.fuel-dt*(0.003+0.045*clamp(c.throttle||0,0,1)));
     c.brakeTemp=c.wheels.reduce((sum,w)=>sum+w.discTemp,0)/4;
   }
@@ -2197,7 +2200,7 @@ class Race {
   snapshot() {
     const r = (x, k = 10) => Math.round(x * k) / k;
     const c = {};
-    for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000),r(car.tyreTemp),r(car.brakeTemp),car.compound,r(car.engineDamage,1000),r(car.wingDamage,1000),r(car.suspensionDamage,1000),...car.wheels.flatMap(w=>[r(w.temp),r(w.wear,1000),r(w.travel,10000)]),r(car.fuel,100),r(car.bodyRoll,1000),r(car.bodyPitch,1000),r(car.locked,1000),...car.wheels.flatMap(w=>[r(w.discTemp),r(w.load,1000),r(w.slipRatio,1000)]),r(car.ers,1000),r(car.turbo,1000),r(car.engineTemp),r(car.electricKW),r(car.iceKW),car.gear,r(car.rpm),car.energyMode,r(car.yawRate,1000),r(car.lateralSlip,1000)];
+    for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000),r(car.tyreTemp),r(car.brakeTemp),car.compound,r(car.engineDamage,1000),r(car.wingDamage,1000),r(car.suspensionDamage,1000),...car.wheels.flatMap(w=>[r(w.temp),r(w.wear,1000),r(w.travel,10000)]),r(car.fuel,100),r(car.bodyRoll,1000),r(car.bodyPitch,1000),r(car.locked,1000),...car.wheels.flatMap(w=>[r(w.discTemp),r(w.load,1000),r(w.slipRatio,1000)]),r(car.ers,1000),r(car.turbo,1000),r(car.engineTemp),r(car.electricKW),r(car.iceKW),car.gear,r(car.rpm),car.energyMode,r(car.yawRate,1000),r(car.lateralSlip,1000),...car.wheels.flatMap(w=>[r(w.camber||0,1000),r(w.suspDamage||0,1000),r(w.hub||0,1000)]),r(car.bottoming||0,1000)];
     const h = this.humans.find((x) => x.local);
     const remote = this.humans.find(x=>x.remote);
     return { surface:Array.from({length:64},(_,i)=>{const j=Math.floor(i*this.track.N/64);return [r(this.water[j],100),r(this.rubber[j],100)];}),sectorBest:this.sectorBest.slice(), correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
@@ -2230,7 +2233,8 @@ class Race {
       if(a.length>=30){c.fuel=clamp(a[26],0,110);c.bodyRoll=clamp(a[27],-0.06,0.06);c.bodyPitch=clamp(a[28],-0.07,0.07);c.locked=clamp(a[29],0,1);}
       if(a.length>=42)for(let i=0;i<4;i++){const w=c.wheels[i];w.discTemp=clamp(a[30+i*3],25,1100);w.load=clamp(a[31+i*3],0.2,4);w.slipRatio=clamp(a[32+i*3],0,1);w.grip=clamp(1-Math.abs(w.temp-90)*0.004,0.65,1)*(1-0.25*w.wear);}
       if(a.length>=50&&!c.local){c.ers=clamp(a[42],0,1);c.turbo=clamp(a[43],0,1);c.engineTemp=clamp(a[44],65,160);c.electricKW=clamp(a[45],-350,350);c.iceKW=clamp(a[46],0,400);c.gear=clamp(a[47],-1,8);c.rpm=clamp(a[48],0,15000);c.energyMode=clamp(a[49],0,2);}
-      if(a.length===52&&!c.local){c.yawRate=clamp(a[50],-2.8,2.8);c.lateralSlip=clamp(a[51],-0.22,0.22);}
+      if(a.length>=52&&!c.local){c.yawRate=clamp(a[50],-2.8,2.8);c.lateralSlip=clamp(a[51],-0.22,0.22);}
+      if(a.length===65){for(let i=0;i<4;i++){const w=c.wheels[i];w.camber=clamp(a[52+i*3],-0.2,0.2);w.suspDamage=clamp(a[53+i*3],0,1);w.hub=clamp(a[54+i*3],-0.025,0.025);}c.bottoming=clamp(a[64],0,1);}
       if (a[4] && !c.finished) { c.finished = true; c.finishTime = a[4]; if (!this.leaderDone) this.leaderDone = a[4]; if (c.local) this.emit('finish', c); }
       if (c.local) continue;
       c.best = a[5]; c.lapsDone = Math.max(c.lapsDone, a[3]);
@@ -3358,7 +3362,7 @@ const App = (() => {
       if (st && st.n === s.n && st.k !== s.lastK && st.c && typeof st.c === 'object') {
         s.lastK = st.k;
         const c = {};
-        for (const d of ALL_DRIVERS) { const a = st.c[d.id]; if (Array.isArray(a) && (a.length === 6 || a.length === 8 || a.length === 14 || a.length === 26 || a.length === 30 || a.length === 42 || a.length === 50 || a.length === 52) && a.every(Number.isFinite)) c[d.id] = a; }
+        for (const d of ALL_DRIVERS) { const a = st.c[d.id]; if (Array.isArray(a) && (a.length === 6 || a.length === 8 || a.length === 14 || a.length === 26 || a.length === 30 || a.length === 42 || a.length === 50 || a.length === 52 || a.length === 65) && a.every(Number.isFinite)) c[d.id] = a; }
         const me = st.me && ['total', 'd', 'v', 'x', 'z', 'h', 'steer'].every((k) => Number.isFinite(st.me[k])) ? { ...st.me, best: num(st.me.best) } : null;
         if(Array.isArray(st.sectorBest)&&st.sectorBest.length===3&&st.sectorBest.every(x=>Number.isFinite(x)&&x>=0&&x<1000))race.sectorBest=st.sectorBest.slice();
         if(Array.isArray(st.surface)&&st.surface.length===64&&st.surface.every(a=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isFinite(v)&&v>=0&&v<=1))){for(let i=0;i<race.track.N;i++){const a=st.surface[Math.floor(i*64/race.track.N)];race.water[i]=a[0];race.rubber[i]=a[1];}}
