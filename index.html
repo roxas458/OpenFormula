@@ -1793,7 +1793,7 @@ class Race {
     if(rc.flag==='SC'&&active.length){
       if(!rc.safety){rc.safety={total:active[0].total+60,d:this.track.hw+2};}
       rc.safety.total+=28*dt;rc.safety.d=Math.max(0,rc.safety.d-2*dt);
-    }else if(rc.safety&&rc.flag!=='RED'){rc.flag='RESTART';rc.safety.total+=32*dt;rc.safety.d+=2*dt;if(rc.safety.d>this.track.hw+3){rc.safety=null;rc.flag='GREEN';}}
+     }else if(rc.safety&&rc.flag!=='RED'){rc.flag='RESTART';const sc=rc.safety;const frac=mod(sc.total,L)/L;sc.returning=sc.returning||frac>.88&&frac<.96;sc.total+=(sc.returning?22:32)*dt;if(sc.returning){sc.d=Math.min(this.track.hw+3,sc.d+2*dt);if(sc.d>=this.track.hw+3){rc.safety=null;rc.flag='GREEN';rc.order=null;}}}
     const restrictedFlag=['SC','VSC','YELLOW','RESTART','RED'].includes(rc.flag);
     if(!restrictedFlag)rc.order=null;
     else if(!rc.order)rc.order=active.map(c=>c.id);
@@ -2659,6 +2659,7 @@ const HUD = (() => {
 
   function update(race, dt) {
     towerClock -= dt;
+    if(panes.length&&typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance!=='undefined'){const c=panes[0].car,key=race.control.flag+'|'+(c.controlMessage||'');if(race.radioKey!==key){race.radioKey=key;const msg=({SC:'Машина безопасности на трассе. Обгоны запрещены.',VSC:'Виртуальная машина безопасности. Снизьте скорость.',RED:'Красный флаг. Гонка остановлена.',RESTART:'Машина безопасности возвращается в боксы.',GREEN:'Зелёный флаг.'})[race.control.flag];if(msg||c.controlMessage){const u=new SpeechSynthesisUtterance((msg||'')+' '+(c.controlMessage||''));u.lang='ru-RU';u.rate=1.05;speechSynthesis.cancel();speechSynthesis.speak(u);}}}
     for (const p of panes) {
       const c = p.car;
       txt(p.pos, String(c.pos));
@@ -2958,8 +2959,8 @@ const App = (() => {
     const r = [-Math.cos(c.h), 0, Math.sin(c.h)];
     return M4.mul(M4.basis(r, V.cross(r, f), f, [c.x, c.y+(c.rideHeight||0.065)-0.065, c.z]),M4.rotZ(c.bodyRoll||0));
   }
-  let safetyMesh;
-  function safetyItems(race){const sc=race.control.safety;if(!sc)return [];if(!safetyMesh){const m=new Mesh();m.box(0,.55,0,1.95,.65,4.6,[.72,.08,.12]);m.box(0,1.03,-.2,1.65,.55,2.25,[.12,.17,.22]);for(const x of [-.95,.95])for(const z of [-1.45,1.45])m.box(x,.34,z,.3,.68,.68,[.05,.05,.05]);m.box(0,1.38,0,1.15,.13,.32,[1,.55,.02]);safetyMesh=m;}const at=race.track.at(mod(sc.total,race.track.L),sc.d);return [{mesh:safetyMesh,model:carMatrix({x:at.x,y:at.y,z:at.z,h:at.h,pitch:at.slope})}];}
+  let safetyMesh,safetyBeacon;
+  function safetyItems(race){const sc=race.control.safety;if(!sc)return [];if(!safetyMesh){const m=new Mesh();m.box(0,.55,0,1.95,.65,4.6,[.72,.08,.12]);m.box(0,1.03,-.2,1.65,.55,2.25,[.12,.17,.22]);for(const x of [-.95,.95])for(const z of [-1.45,1.45])m.box(x,.34,z,.3,.68,.68,[.05,.05,.05]);m.box(0,1.38,0,1.15,.13,.32,[1,.55,.02]);m.box(0,.63,2.29,1.55,.18,.06,[.8,.85,.9]);m.box(0,.63,-2.29,1.6,.18,.06,[.5,.015,.015]);m.box(0,.43,2.32,1.2,.22,.07,[.04,.04,.05]);m.box(0,.95,-2.05,1.7,.12,.28,[.08,.08,.09]);safetyMesh=m;safetyBeacon=new Mesh();safetyBeacon.box(0,1.47,0,1.1,.12,.3,[1,.55,.03]);}const at=race.track.at(mod(sc.total,race.track.L),sc.d);const model=carMatrix({x:at.x,y:at.y,z:at.z,h:at.h,pitch:at.slope});return [{mesh:safetyMesh,model},{mesh:safetyBeacon,model,tint:Math.floor(race.time*5)%2?[4,2,.2]:[.4,.2,.05]}];}
   function crewMesh(team){const m=new Mesh(),col=hex(team.c1);m.box(0,.82,0,.38,.55,.25,col);m.box(0,1.22,0,.26,.27,.26,[.12,.12,.14]);for(const x of [-.12,.12])m.box(x,.31,0,.14,.62,.16,col);return m;}
   const crewCache=new Map();
   function crewItems(M,c){if(c.pitPhase!==2)return [];const t=clamp((c.pitDuration||2.5)-(c.pitTimer||0),0,2.5),out=[],mesh=cached(crewCache,c.team.id,()=>crewMesh(c.team));for(const [x,y,z,front] of WHEELS){const side=Math.sign(x),reach=Math.sin(Math.PI*t/2.5);out.push({mesh,model:M4.chain(M,M4.translate(x+side*(.8-.22*reach),0,z),M4.rotY(-side*Math.PI/2),M4.rotX(.18*reach))});out.push({mesh:front?common.wf:common.wr,model:M4.mul(M,M4.translate(x+side*(.65+.25*reach),y,z+.4)),tint:[1,1,1]});}return out;}
