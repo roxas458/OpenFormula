@@ -1921,8 +1921,11 @@ class Race {
     if (this.phase === 'lights') {
       c.throttle = throttle; c.brake = brake; c.v = 0; c.steer = steerIn;
       c.rpm = lerp(c.rpm, 4000 + throttle * 7200 + Math.sin(this.time * 40) * 250 * throttle, Math.min(1, dt * 9));
-      c.gear = 0; c.held = throttle > 0.5;
-      if(!this.cfg.guest&&this.lit===5&&throttle>.8&&brake<.1&&inp.shiftUp&&!c.falseStart){c.falseStart=true;c.penalty=(c.penalty||0)+5;c.controlMessage='FALSE START · +5s';}
+      c.held = throttle > 0.5;
+      if(inp.shiftUp)c.prestartGear=true;if(inp.shiftDown)c.prestartGear=false;
+      c.gear=c.prestartGear?1:0;
+      if(c.prestartGear&&throttle>.2&&brake<.2){const move=Math.min(.25,throttle*dt*2);c.total+=move;this.placeOnRail(c);c.v=move/dt;}
+      if(!this.cfg.guest&&c.total>-(12+(c.grid-1)*8)+.2&&!c.falseStart){c.falseStart=true;c.penalty=(c.penalty||0)+5;c.controlMessage='FALSE START · +5s';}
       return;
     }
     if (c.finished) { throttle = 0; brake = c.v > 25 ? 0.25 : 0; inp = {}; }
@@ -2849,7 +2852,7 @@ const UI = (() => {
   }
 
   function setup(m) {
-    const s = {...m.settings,...cleanSetup(m.settings.setups?.[m.settings.trackId])};
+    const s = {formation:false,...m.settings,...cleanSetup(m.settings.setups?.[m.settings.trackId])};
     const group = (label, key, options) => h('div', { class: 'group' }, h('label', {}, label),
       h('div', { class: 'seg' }, options.map(([v, text]) => h('button', { type: 'button', class: s[key] === v ? 'on' : '', 'aria-pressed': s[key] === v, on: () => m.set(key, v) }, text))));
     const toggle = (label, key) => h('button', { type: 'button', class: 'toggle' + (s[key] ? ' on' : ''), 'aria-pressed': !!s[key], on: () => m.set(key, !s[key]) }, h('i'), label);
@@ -2862,6 +2865,7 @@ const UI = (() => {
           outline(m.track(t.id)), h('b', {}, (s.champ && !m.online ? `${i + 1}. ` : '') + t.name), h('span', {}, `${t.gp} · ${t.km} км`), h('small', {}, t.look));
       })),
       h('div', { class: 'opts' },
+        group('Прогревочный круг','formation',[[false,'Выкл.'],[true,'Вкл.']]),
         group('Кругов', 'laps', [[1, '1'], [3, '3'], [5, '5'], [10, '10']]),
         group('Соперники', 'diff', DIFFS.map((d) => [d.id, d.name])),
         group('Шины', 'compound', [[0,'Soft'],[1,'Medium'],[2,'Hard'],[3,'Intermediate'],[4,'Wet']]),
@@ -3187,7 +3191,7 @@ const App = (() => {
     return {
       trackId: champOn ? ROUNDS[champ.round] : settings.trackId, laps: champOn ? champ.laps : settings.laps,
       diff: champOn ? champ.diff : settings.diff, grid: champOn ? champ.grid : settings.grid,
-      assistBrake: settings.assistBrake, assistSteer: settings.assistSteer, autoSM: settings.autoSM, compound:settings.compound, manualGear:!!settings.manualGear,
+      assistBrake: settings.assistBrake, assistSteer: settings.assistSteer, autoSM: settings.autoSM, compound:settings.compound, manualGear:!!settings.manualGear,formation:!!settings.formation,
       setup:cleanSetup(settings.setups?.[champOn?ROUNDS[champ.round]:settings.trackId]),seed: (Math.random() * 1e9) | 0, players: list, ...extra,
     };
   }
@@ -3386,7 +3390,7 @@ const App = (() => {
   function cleanCfg(c) {
     if (!c || typeof c !== 'object') return null;
     if (!TRACKS.some((t) => t.id === c.trackId) || !driverById(c.driver) || !DIFFS.some((d) => d.id === c.diff)) return null;
-    return { trackId: c.trackId, driver: c.driver, diff: c.diff, laps: [1, 3, 5, 10].includes(c.laps) ? c.laps : 3, grid: ['pace', 'mid', 'back'].includes(c.grid) ? c.grid : 'mid', compound:[0,1,2,3,4].includes(c.compound)?c.compound:1,setup:cleanSetup(c.setup) };
+    return { trackId: c.trackId, driver: c.driver, diff: c.diff, laps: [1, 3, 5, 10].includes(c.laps) ? c.laps : 3, grid: ['pace', 'mid', 'back'].includes(c.grid) ? c.grid : 'mid', compound:[0,1,2,3,4].includes(c.compound)?c.compound:1,setup:cleanSetup(c.setup),formation:c.formation===true };
   }
   const cfgText = (c) => `${driverById(c.driver).name} · ${driverById(c.driver).team.name} · ${trackById(c.trackId).name} · кругов: ${c.laps} · ${DIFFS.find((d) => d.id === c.diff).name}`;
 
@@ -3429,7 +3433,7 @@ const App = (() => {
     players = 1;
     pickDriver(openLobby, () => pickSetup(() => {
       mode = 'menu';
-      const cfg = { trackId: settings.trackId, driver: settings.driver, laps: settings.laps, diff: settings.diff, grid: settings.grid,compound:settings.compound,setup:cleanSetup(settings.setups?.[settings.trackId]) };
+      const cfg = { trackId: settings.trackId, driver: settings.driver, laps: settings.laps, diff: settings.diff, grid: settings.grid,compound:settings.compound,formation:!!settings.formation,setup:cleanSetup(settings.setups?.[settings.trackId]) };
       lobby = { role: 'host', cfg };
       Net.listen(onPeers);
       Net.set({ role: 'host', cfg, to: null, start: null, st: null, res: null });
