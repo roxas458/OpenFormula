@@ -1729,7 +1729,7 @@ class Race {
         grid: k + 1, pos: k + 1, total: s, s: mod(s, track.L), d, i: at.i, x: at.x, y: at.y, z: at.z, h: at.h, v: 0,
         lapsDone: 0, lapStart: 0, lastLap: 0, best: 0, finished: false, finishTime: 0, marks: {}, lastMark: -999,
         ers: 1, otAllow: 0, boost: false, ot: false, sm: false, gear: 0, rpm: 4000, steer: 0, throttle: 0, brake: 0,
-        slip: 0, surface: 'road', kerbOn: false, shake: 0, spin: 0, pitch: 0, roll: 0, launch: 0,
+        damage: 0, wear: 0, slip: 0, surface: 'road', kerbOn: false, shake: 0, spin: 0, pitch: 0, roll: 0, launch: 0,
       });
     });
     this.cars = cars;
@@ -1756,7 +1756,7 @@ class Race {
       else if (c.remote || guest) this.stepGhost(c, dt);
       else this.stepAI(c, dt);
     }
-    if (this.phase !== 'lights') this.collide(dt);
+    if (this.phase !== 'lights') { this.collide(dt); if (!guest) for (const c of this.cars) c.wear = clamp(c.wear + Math.abs(c.v) * dt / 25000, 0, 1); }
     for (const c of this.cars) this.progress(c);
     this.order();
     if (!guest) this.checkEnd();
@@ -1775,7 +1775,7 @@ class Race {
       return;
     }
     if (c.finished) { throttle = 0; brake = c.v > 25 ? 0.25 : 0; inp = {}; }
-    const gripScale = (this.wet ? 0.8 : 1) * (1 - (1 - c.team.pace) * 0.5);
+    const gripScale = (this.wet ? 0.8 : 1) * (1 - (1 - c.team.pace) * 0.5) * (1 - 0.18 * c.wear) * (1 - 0.12 * c.damage);
 
     /* помощь: наведение на траекторию и торможение */
     const look = 9 + Math.abs(c.v) * 0.34;
@@ -1803,7 +1803,7 @@ class Race {
     else { if (inp.smToggle && inZone) c.sm = !c.sm; if (!inZone || brake) c.sm = false; }
     c.boost = !!inp.boost && c.ers > 0.01 && throttle > 0.2;
     c.ot = !!inp.overtake && c.otAllow > 0 && throttle > 0.2 && c.v > 30;
-    let power = 880 * c.power;
+    let power = 880 * c.power * (1 - 0.22 * c.damage);
     if (c.boost) { power += 170; c.ers = Math.max(0, c.ers - 0.085 * dt); }
     if (c.ot) { power += 140; c.otAllow = Math.max(0, c.otAllow - 0.13 * dt); }
     if (c.ers <= 0.01) power -= 90;
@@ -1976,15 +1976,16 @@ class Race {
     if (!n) return;
     n.age += dt;
     const T = this.track;
-    const k = Math.min(1, dt * 9);
-    const tt = n.total + n.v * Math.min(n.age, 0.4);
+    const k = 1 - Math.exp(-dt * 10);
+    const horizon = Math.min(n.age, 0.25);
+    const tt = n.total + n.v * horizon;
     c.v = lerp(c.v, n.v, k);
-    if (Math.abs(tt - c.total) > 60) c.total = tt; else c.total += c.v * dt + (tt - c.total) * k;
+    if (Math.abs(tt - c.total) > 60) c.total = tt; else c.total = lerp(c.total, tt, k);
     c.d = lerp(c.d, n.d, k);
     if (c.remote && n.x !== undefined) {
       c.s = mod(c.total, T.L);
-      const px = n.x + Math.sin(n.h) * n.v * Math.min(n.age, 0.4), pz = n.z + Math.cos(n.h) * n.v * Math.min(n.age, 0.4);
-      if (Math.hypot(px - c.x, pz - c.z) > 40) { c.x = px; c.z = pz; } else { c.x += Math.sin(c.h) * c.v * dt + (px - c.x) * k; c.z += Math.cos(c.h) * c.v * dt + (pz - c.z) * k; }
+      const px = n.x + Math.sin(n.h) * n.v * horizon, pz = n.z + Math.cos(n.h) * n.v * horizon;
+      if (Math.hypot(px - c.x, pz - c.z) > 40) { c.x = px; c.z = pz; } else { c.x = lerp(c.x, px, k); c.z = lerp(c.z, pz, k); }
       c.h += angDiff(n.h, c.h) * k;
       const at = T.at(c.s); c.y = at.y; c.i = at.i; c.pitch = at.slope; c.steer = n.steer || 0;
     } else { c.latV = 0; this.placeOnRail(c); }
@@ -2019,6 +2020,7 @@ class Race {
       if (Math.abs(along) > 0.72) {
         const rear = along > 0 ? A : B, front = along > 0 ? B : A, dv = rear.v - front.v;
         if (dv > 0) {
+          if (!this.cfg.guest && dv > 4) for (const c of [A,B]) c.damage = clamp(c.damage + dv / 160, 0, 1);
           if (movable(rear)) rear.v -= dv * 0.7;
           if (movable(front)) front.v += dv * 0.25;
           if (dv > 4) for (const c of [A, B]) if (c.local) { c.shake = Math.min(1, dv / 20); this.emit('crash', c, dv / 2); }
@@ -2094,7 +2096,7 @@ class Race {
   snapshot() {
     const r = (x, k = 10) => Math.round(x * k) / k;
     const c = {};
-    for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000)];
+    for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000)];
     const h = this.humans.find((x) => x.local);
     return { p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
   }
@@ -2105,7 +2107,7 @@ class Race {
   applyRemote(me) {
     if (!me) return;
     const c = this.car(me.id);
-    if (!c || !c.remote || !Number.isFinite(me.total)) return;
+    if (!c || !c.remote || ![me.total,me.d,me.v,me.x,me.z,me.h,me.steer,me.best].every(Number.isFinite)) return;
     c.net = { total: me.total, d: me.d, v: me.v, x: me.x, z: me.z, h: me.h, steer: me.steer, age: 0 };
     c.best = me.best;
   }
@@ -2116,7 +2118,9 @@ class Race {
     if (this.phase === 'race' && Math.abs(snap.rt - this.raceTime) > 0.35) this.raceTime = snap.rt;
     for (const c of this.cars) {
       const a = snap.c[c.id];
-      if (!a) continue;
+      if (!Array.isArray(a) || a.length < 6 || !a.slice(0,6).every(Number.isFinite)) continue;
+      if (Number.isFinite(a[6])) c.damage = clamp(a[6],0,1);
+      if (Number.isFinite(a[7])) c.wear = clamp(a[7],0,1);
       if (a[4] && !c.finished) { c.finished = true; c.finishTime = a[4]; if (!this.leaderDone) this.leaderDone = a[4]; if (c.local) this.emit('finish', c); }
       if (c.local) continue;
       c.best = a[5]; c.lapsDone = Math.max(c.lapsDone, a[3]);
