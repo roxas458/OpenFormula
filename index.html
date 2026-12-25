@@ -1767,7 +1767,7 @@ class Race {
   aeroState(c) {
     const v=Math.abs(c.v), h=c.rideHeight??0.065;
     let wake=0;
-    for(const o of this.cars||[]){if(o===c)continue;const gap=o.total-c.total;if(gap>3&&gap<65)wake=Math.max(wake,(1-gap/65)*Math.exp(-Math.abs(o.d-c.d)/2.8));}
+    for(const o of this.cars||[]){if(o===c)continue;const raw=o.total-c.total;const L=this.track?.L;const gap=L?((raw%L)+L)%L:raw;if(gap>3&&gap<65)wake=Math.max(wake,(1-gap/65)*Math.exp(-Math.abs(o.d-c.d)/2.8));}
     const floor=clamp(1-Math.abs(h-0.045)*7,0.55,1)*clamp(h/0.025,0.4,1);
     const q=0.5*1.225*v*v;
     const front=q*0.85*(1-0.65*(c.wingDamage||0))*(c.sm?0.78:1)*(1-0.35*wake)+q*0.85*floor*(1-0.12*wake);
@@ -1775,7 +1775,7 @@ class Race {
     return {front,rear,wake,balance:front+rear>0?front/(front+rear):0.45};
   }
   tyreCapacity(c) {
-    return c.wheels.reduce((sum,w)=>sum+Math.pow(clamp(w.load,0.2,3),0.88)*clamp(1-Math.abs(w.temp-90)*0.004,0.65,1)*(1-0.25*w.wear),0)/Math.max(1,c.wheels.reduce((sum,w)=>sum+w.load,0));
+    let grip=0,load=0;for(const w of c.wheels){grip+=Math.pow(clamp(w.load,0.2,4),0.88)*clamp(1-Math.abs(w.temp-90)*0.004,0.65,1)*(1-0.25*w.wear);load+=w.load;}return grip/Math.max(1,load);
   }
   updateWheels(c,dt) {
     const aero=this.aeroState(c);c.aero=aero;
@@ -1860,7 +1860,7 @@ class Race {
     const resist = (Math.min(brakeDemand,brakeLimit)*(1-0.25*c.locked) * clamp(1-Math.max(0,c.brakeTemp-750)/900,0.65,1) + (av > 0.3 || !throttle ? drag : 0)) * dt;
     nv = nv > 0 ? Math.max(0, nv - resist) : Math.min(0, nv + resist);
     if (brake > 0.5 && !throttle && v <= 0.6 && !c.finished) nv = Math.max(-9, v - 6 * dt);
-    c.v = nv;
+    c.v = clamp(nv,-9,105);
 
     /* поворот */
     const rate = inp.analog ? 11 : steerIn === 0 || Math.sign(steerIn) !== Math.sign(c.steer) ? 8 : 4.2;
@@ -1948,7 +1948,7 @@ class Race {
     c.iceKW=Math.min(400,torque*rpm*Math.PI/30000)*thermal*(1-0.3*c.engineDamage);
     const request=throttle>0.15&&brake<0.1&&c.fuel>0?(c.boost||c.ot?350:[60,180,280][c.energyMode]):0;
     const deploy=Math.min(request,c.ers*4000*0.94/Math.max(dt,0.001));
-    const regen=brake>0.1?Math.min(350,brake*v*9):throttle<0.1?Math.min(100,v*2):0;
+    const regen=Math.min(brake>0.1?Math.min(350,brake*v*9):throttle<0.1?Math.min(100,v*2):0,(1-c.ers)*4000/0.85/Math.max(dt,0.001));
     c.ers=clamp(c.ers+(regen*0.85-deploy/0.94)*dt/4000,0,1);c.electricKW=deploy-regen;
     if(c.ot)c.otAllow=Math.max(0,c.otAllow-0.13*dt);
     c.engineTemp=clamp(c.engineTemp+(throttle*c.iceKW*0.018-(c.engineTemp-85)*(0.025+v*0.0015))*dt,65,160);
@@ -1969,7 +1969,7 @@ class Race {
     let rpm = 5600 + f * 6700;
     if (v < 6) rpm = 4200 + v * 500 + c.throttle * 2600;
     if (c.launch < 0) rpm = 11800;
-    c.rpm = lerp(c.rpm, rpm, 0.22);
+    c.rpm = lerp(c.rpm, rpm, 1-Math.exp(-dt*15));
   }
 
   stepAI(c, dt) {
