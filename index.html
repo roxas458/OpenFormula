@@ -2334,6 +2334,7 @@ class Race {
     if (!c || !c.remote || ![me.total,me.d,me.v,me.x,me.z,me.h,me.steer,me.best].every(Number.isFinite)) return;
     if(!this.cfg.guest&&Number.isSafeInteger(me.pitSeq)&&me.pitSeq>(c.pitSeq||0)){c.pitSeq=me.pitSeq;if(!c.pitPhase)c.pitRequest=true;}if(Number.isInteger(me.pitChoice)&&me.pitChoice>=0&&me.pitChoice<=5)c.pitChoice=me.pitChoice;
     if(!this.cfg.guest&&c.pitPhase){c.net=null;return;}
+    if(!this.cfg.guest&&this.phase==='lights'&&this.formation===null&&me.total>-(12+(c.grid-1)*8)+.2&&!c.falseStart){c.falseStart=true;c.penalty=(c.penalty||0)+5;c.controlMessage='FALSE START · +5s';}
     c.net = { total: me.total, d: me.d, v: me.v, x: me.x, z: me.z, h: me.h, steer: me.steer, age: 0 };
     c.best = me.best;
     for(const [key,min,max] of [['ers',0,1],['turbo',0,1],['engineTemp',65,160],['electricKW',-350,350],['iceKW',0,400],['gear',-1,8],['rpm',0,15000],['energyMode',0,2]])if(Number.isFinite(me[key]))c[key]=clamp(me[key],min,max);
