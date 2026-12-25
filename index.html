@@ -1755,6 +1755,11 @@ class Race {
   step(dt, inputs) {
     this.time += dt;
     const guest = this.cfg.guest;
+    if(this.control.flag==='RED'&&this.phase==='race'){
+      for(const c of this.cars){c.v=0;c.throttle=0;c.brake=1;}
+      if(!guest){this.control.redElapsed=(this.control.redElapsed||0)+dt;if(this.control.redElapsed>=20){this.control.flag='GREEN';this.control.until=0;this.control.redElapsed=0;this.control.redCooldown=this.raceTime+30;this.control.order=null;this.control.safety=null;}}
+      return;
+    }
     if (this.phase === 'lights') {
       if (!guest) {
         this.lt += dt;
@@ -1782,7 +1787,7 @@ class Race {
     const rc=this.control,L=this.track.L;
     if(rc.until<=this.raceTime){rc.flag='GREEN';rc.sector=-1;}
     const stopped=this.cars.filter(c=>!c.finished&&!c.pitPhase&&c.damage>.55&&Math.abs(c.v)<8);
-    if(stopped.length>=4){rc.flag='RED';rc.until=this.raceTime+20;}else if(stopped.length>=2&&rc.flag!=='RED'){rc.flag='SC';rc.until=this.raceTime+15;}
+    if(stopped.length>=4&&this.raceTime>=(rc.redCooldown||0)){rc.flag='RED';rc.until=this.raceTime+20;}else if(stopped.length>=2&&rc.flag!=='RED'){rc.flag='SC';rc.until=this.raceTime+15;}
     else if(stopped.length===1&&rc.flag!=='SC'&&rc.flag!=='RED'){rc.flag='VSC';rc.until=this.raceTime+8;}
     const active=this.cars.filter(c=>!c.finished&&!c.pitPhase).sort((a,b)=>b.total-a.total);
     if(rc.flag==='SC'&&active.length){
@@ -1802,6 +1807,8 @@ class Race {
     }
     for(const c of this.cars){
       if(c.finished||c.pitPhase)continue;
+      if((c.penalty||0)>=60){c.disqualified=true;c.finished=true;c.finishTime=this.raceTime;c.controlMessage='BLACK FLAG · DISQUALIFIED';continue;}
+      if((c.penalty||0)>=20&&!c.sportPenalty&&!c.sportServed){c.sportPenalty=(c.penalty>=30?'STOP_GO':'DRIVE_THROUGH');c.pitRequest=true;c.controlMessage=c.sportPenalty+' · BOX THIS LAP';}
       const sector=Math.min(2,Math.floor(mod(c.s,L)/L*3));
       if(rc.flag==='GREEN'&&c.damage>.55&&Math.abs(c.v)<8){rc.flag='YELLOW';rc.sector=sector;rc.until=this.raceTime+5;}
       if(c.player>=0){
@@ -1834,8 +1841,8 @@ class Race {
     if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitLastLap=c.lapsDone;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;c.pitPenalty=0;c.pitBox=c.total+Math.max(30,L*0.035);}
     if(!c.pitPhase)return false;
     c.throttle=0;c.brake=0;
-    if(c.pitPhase===1){c.v=Math.min(80/3.6,Math.max(8,c.v-12*dt));c.total=Math.min(c.pitBox,c.total+c.v*dt);if(c.total>=c.pitBox-0.01){c.pitPhase=2;c.pitTimer=2.5+(c.wingDamage>0.15?5:0)+(c.pitPenalty||0);c.pitDuration=c.pitTimer;c.v=0;}}
-    else if(c.pitPhase===2){c.v=0;if(!this.cars.some(o=>o!==c&&o.team===c.team&&o.pitPhase===2&&((o.pitStart??0)<(c.pitStart??0)||((o.pitStart??0)===(c.pitStart??0)&&o.id<c.id))))c.pitTimer-=dt;if(c.pitTimer<=0){c.compound=c.pitTarget;c.wheels.forEach(w=>{w.wear=0;w.temp=65;w.puncture=0;w.dirt=0;});c.wear=0;c.tyreTemp=65;c.wingDamage=0;c.pitCount=(c.pitCount||0)+1;c.pitRequest=false;c.pitPhase=3;c.pitExit=c.total+80;}}
+    if(c.pitPhase===1){c.v=Math.min(80/3.6,Math.max(8,c.v-12*dt));c.total=Math.min(c.pitBox,c.total+c.v*dt);if(c.total>=c.pitBox-0.01){if(c.sportPenalty==='DRIVE_THROUGH'){c.sportPenalty=null;c.sportServed=true;c.pitPhase=3;c.pitExit=c.total+80;}else{c.pitPhase=2;c.pitTimer=2.5+(c.wingDamage>0.15?5:0)+(c.pitPenalty||0);c.pitDuration=c.pitTimer;c.v=0;if(c.sportPenalty==='STOP_GO'){c.pitTimer=10;c.pitDuration=10;}}}}
+    else if(c.pitPhase===2){c.v=0;if(!this.cars.some(o=>o!==c&&o.team===c.team&&o.pitPhase===2&&((o.pitStart??0)<(c.pitStart??0)||((o.pitStart??0)===(c.pitStart??0)&&o.id<c.id))))c.pitTimer-=dt;if(c.pitTimer<=0){if(c.sportPenalty==='STOP_GO'){c.sportPenalty=null;c.sportServed=true;c.pitPhase=3;c.pitExit=c.total+80;}else{c.compound=c.pitTarget;c.wheels.forEach(w=>{w.wear=0;w.temp=65;w.puncture=0;w.dirt=0;});c.wear=0;c.tyreTemp=65;c.wingDamage=0;c.pitCount=(c.pitCount||0)+1;c.pitRequest=false;c.pitPhase=3;c.pitExit=c.total+80;}}}
     else {c.v=Math.min(80/3.6,c.v+8*dt);c.total+=c.v*dt;if(c.total>=c.pitExit){c.pitPhase=0;c.net=null;c.pitRequest=false;c.pitLoss=Math.max(0,this.raceTime-c.pitStart-(c.total-c.pitEntry)/65);c.d=this.track.hw-0.8;}}
     c.s=mod(c.total,L);if(c.pitPhase)c.d=this.track.hw+2+Math.min(1,Math.max(0,(c.total-c.pitEntry)/30));this.placeOnRail(c);return true;
   }
@@ -2259,9 +2266,9 @@ class Race {
       const done = c.finished && c.lapsDone >= this.cfg.laps;
       const pace = Math.max(35, c.total / Math.max(1, this.raceTime));
       const t = (done ? c.finishTime : this.raceTime + Math.max(0, total - c.total) / pace)+(c.penalty||0);
-      return { id: c.id, team: c.team.id, time: t, penalty:c.penalty||0, best: c.best, grid: c.grid, human: c.player >= 0 };
-    }).sort((a, b) => a.time - b.time);
-    rows.forEach((r, i) => { r.pos = i + 1; r.points = POINTS[i] || 0; });
+      return { id: c.id, team: c.team.id, time: t, disqualified:!!c.disqualified, penalty:c.penalty||0, best: c.best, grid: c.grid, human: c.player >= 0 };
+    }).sort((a, b) => Number(a.disqualified)-Number(b.disqualified)||a.time - b.time);
+    rows.forEach((r, i) => { r.pos = i + 1; r.points = r.disqualified?0:POINTS[i] || 0; });
     this.results = { rows, fastest: this.fastest };
     this.phase = 'done';
     this.emit('results');
@@ -2274,7 +2281,7 @@ class Race {
     for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000),r(car.tyreTemp),r(car.brakeTemp),car.compound,r(car.engineDamage,1000),r(car.wingDamage,1000),r(car.suspensionDamage,1000),...car.wheels.flatMap(w=>[r(w.temp),r(w.wear,1000),r(w.travel,10000)]),r(car.fuel,100),r(car.bodyRoll,1000),r(car.bodyPitch,1000),r(car.locked,1000),...car.wheels.flatMap(w=>[r(w.discTemp),r(w.load,1000),r(w.slipRatio,1000)]),r(car.ers,1000),r(car.turbo,1000),r(car.engineTemp),r(car.electricKW),r(car.iceKW),car.gear,r(car.rpm),car.energyMode,r(car.yawRate,1000),r(car.lateralSlip,1000),...car.wheels.flatMap(w=>[r(w.camber||0,1000),r(w.suspDamage||0,1000),r(w.hub||0,1000)]),r(car.bottoming||0,1000),...['rearDamage','floorDamage','steeringDamage','gearDamage'].map(k=>r(car[k]||0,1000)),...car.wheels.map(w=>r(w.puncture||0,1000)),car.compound,car.pitPhase||0,car.pitCount||0,r(car.pitTimer||0,100),r(car.pitDuration||0,100)];
     const h = this.humans.find((x) => x.local);
     const remote = this.humans.find(x=>x.remote);
-    return { control:{...this.control},penalties:Object.fromEntries(this.cars.map(c=>[c.id,[c.trackWarnings||0,c.penalty||0,c.blueFlag?1:0]])),surface:Array.from({length:64},(_,i)=>{const j=Math.floor(i*this.track.N/64);return [r(this.water[j],100),r(this.rubber[j],100)];}),sectorBest:this.sectorBest.slice(), correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
+    return { control:{...this.control},penalties:Object.fromEntries(this.cars.map(c=>[c.id,[c.trackWarnings||0,c.penalty||0,c.blueFlag?1:0,c.disqualified?1:0]])),surface:Array.from({length:64},(_,i)=>{const j=Math.floor(i*this.track.N/64);return [r(this.water[j],100),r(this.rubber[j],100)];}),sectorBest:this.sectorBest.slice(), correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
   }
   playerState(h) {
     const r = (x, k = 100) => Math.round(x * k) / k;
@@ -2294,7 +2301,7 @@ class Race {
   applyHost(snap) {
     if (!snap || !snap.c) return;
     if(snap.control&&['GREEN','YELLOW','SC','VSC','RESTART','RED'].includes(snap.control.flag))this.control={...snap.control};
-    for(const c of this.cars){const p=snap.penalties?.[c.id];if(Array.isArray(p)&&p.every(Number.isFinite)){c.trackWarnings=p[0];c.penalty=p[1];c.blueFlag=!!p[2];}}
+    for(const c of this.cars){const p=snap.penalties?.[c.id];if(Array.isArray(p)&&p.every(Number.isFinite)){c.trackWarnings=p[0];c.penalty=p[1];c.blueFlag=!!p[2];c.disqualified=!!p[3];}}
     if (snap.p !== 'lights' && this.phase === 'lights') this.go();
     if (this.phase === 'lights' && snap.l !== this.lit) { this.lit = snap.l; this.emit('light', null, snap.l); }
     if (this.phase === 'race' && Math.abs(snap.rt - this.raceTime) > 0.35) this.raceTime = snap.rt;
@@ -2655,7 +2662,7 @@ const HUD = (() => {
     for (const p of panes) {
       const c = p.car;
       txt(p.pos, String(c.pos));
-      let flag=p.el.querySelector('.race-control');if(!flag){flag=document.createElement('div');flag.className='race-control';p.el.append(flag);}flag.textContent=(race.control.flag==='YELLOW'?'YELLOW FLAG · S'+(race.control.sector+1):race.control.flag==='SC'?'SAFETY CAR':race.control.flag==='VSC'?'VIRTUAL SAFETY CAR':race.control.flag==='RED'?'RED FLAG · SLOW DOWN':race.control.flag==='RESTART'?'SAFETY CAR IN THIS LAP':c.blueFlag?'BLUE FLAG':'GREEN FLAG')+(c.controlMessage?' · '+c.controlMessage:'')+'  |  LIMITS '+(c.trackWarnings||0)+'  |  +'+(c.penalty||0)+'s';flag.dataset.flag=race.control.flag;
+      let flag=p.el.querySelector('.race-control');if(!flag){flag=document.createElement('div');flag.className='race-control';p.el.append(flag);}flag.textContent=(c.disqualified?'BLACK FLAG':race.control.flag==='YELLOW'?'YELLOW FLAG · S'+(race.control.sector+1):race.control.flag==='SC'?'SAFETY CAR':race.control.flag==='VSC'?'VIRTUAL SAFETY CAR':race.control.flag==='RED'?'RED FLAG · SLOW DOWN':race.control.flag==='RESTART'?'SAFETY CAR IN THIS LAP':c.blueFlag?'BLUE FLAG':'GREEN FLAG')+(c.controlMessage?' · '+c.controlMessage:'')+'  |  LIMITS '+(c.trackWarnings||0)+'  |  +'+(c.penalty||0)+'s';flag.dataset.flag=race.control.flag;
       txt(p.el.querySelector('.broadcast-lap'), 'LAP '+clamp((race.cars.find(x=>x.pos===1)||c).lapsDone+1,1,race.cfg.laps)+' / '+race.cfg.laps);
       txt(p.lap, c.pitPhase ? 'PIT · '+(c.pitPhase===2?'SERVICE':'80 km/h') : c.finished ? 'ФИНИШ' : `КРУГ ${clamp(c.lapsDone + 1, 1, race.cfg.laps)} / ${race.cfg.laps}`);
       txt(p.cur, race.phase === 'lights' ? '0.000' : fmtTime(c.finished ? c.lastLap : race.raceTime - c.lapStart));
