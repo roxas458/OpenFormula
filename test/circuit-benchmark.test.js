@@ -1,0 +1,12 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const scripts=[...fs.readFileSync('index.html','utf8').matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
+const ctx=vm.createContext({});
+for(const i of [0,1,2,7])vm.runInContext(scripts[i],ctx);
+test('all four circuits and 22-car simulation',()=>{
+ const rows=vm.runInContext(`TRACKS.map(def=>{const t=buildTrack(def);const r=new Race(t,{players:[],laps:2,seed:42,diff:'pro',grid:'pace'});const start=Date.now();for(let i=0;i<1200;i++)r.step(1/120,[]);return {id:def.id,length:t.L,expected:def.km*1000,gap:t.layout.gap,zones:t.brakingZones.length,ms:Date.now()-start,cars:r.cars.length,finite:r.cars.every(c=>[c.v,c.x,c.z,c.fuel].every(Number.isFinite)),max:Math.max(...r.cars.map(c=>c.v))*3.6};})`,ctx);
+ console.table(rows);assert.equal(rows.length,4);for(const r of rows){assert.ok(Math.abs(r.length-r.expected)<0.01);assert.ok(r.gap<0.1);assert.equal(r.cars,22);assert.ok(r.finite&&r.zones>0&&r.max>100);}
+});
+test('aerodynamic drag grows quadratically and reduces in straight mode',()=>{assert.ok(vm.runInContext('aeroDrag(80)>aeroDrag(40)*3 && aeroDrag(80,true)<aeroDrag(80) && aeroDrag(80,false,true)<aeroDrag(80)',ctx));});
