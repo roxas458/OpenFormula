@@ -2319,8 +2319,29 @@ const Sound = (() => {
    Всё, что приходит от другого игрока, считается недоверенными данными. */
 const Net = (() => {
  let ws=null, listener=null, list=[], id=null, code=null, ping=null;
- function init(){
-   const answer=prompt('Введите код комнаты друга или оставьте пустым для создания комнаты:', '');
+ function chooseRoom(){
+ return new Promise(resolve=>{
+ const d=document.createElement('dialog');
+ d.style.cssText='background:#141820;color:white;border:1px solid #596170;border-radius:12px;padding:24px;width:min(380px,85vw);font:16px system-ui;z-index:99999';
+ d.innerHTML='<form method="dialog"><h2>Кооператив по сети</h2><p>Создайте комнату или введите код друга.</p><input aria-label="Код комнаты" maxlength="6" placeholder="Код комнаты" style="width:100%;padding:12px;box-sizing:border-box;text-transform:uppercase"><div style="display:grid;gap:8px;margin-top:16px"><button type="button" data-action="create">Создать комнату</button><button type="button" data-action="join">Подключиться</button><button type="button" data-action="cancel">Назад</button></div><p role="status"></p></form>';
+ document.body.append(d);
+ const finish=v=>{d.close();d.remove();resolve(v);};
+ d.addEventListener('cancel',e=>{e.preventDefault();finish(null);});
+ d.querySelector('[data-action=create]').onclick=()=>finish('');
+ d.querySelector('[data-action=cancel]').onclick=()=>finish(null);
+ d.querySelector('[data-action=join]').onclick=()=>{const v=d.querySelector('input').value.trim().toUpperCase();if(!/^[A-F0-9]{6}$/.test(v)){d.querySelector('[role=status]').textContent='Введите код из 6 символов';return;}finish(v);};
+ d.querySelector('form').onsubmit=e=>{e.preventDefault();d.querySelector('[data-action=join]').click();};
+ d.showModal();
+ });
+ }
+ let badge;
+ function refreshStatus(){
+ if(!id||!code){badge?.remove();badge=null;return;}
+ if(!badge){badge=document.createElement('button');badge.type='button';badge.style.cssText='position:fixed;right:12px;bottom:12px;z-index:9999;background:#141820;color:white;border:1px solid #596170;border-radius:8px;padding:8px;font:12px system-ui';badge.title='Копировать код комнаты';badge.onclick=async()=>{try{await navigator.clipboard.writeText(code);badge.title='Код скопирован';}catch{badge.title='Код: '+code;}};document.body.append(badge);}
+ badge.textContent='Комната '+code+' · '+(ping===null?'измерение пинга':ping+' мс');
+ }
+ async function init(){
+   const answer=await chooseRoom();
    if(answer===null)return Promise.resolve(false);
    return new Promise(resolve=>{
      const socket=new WebSocket('wss://pyat-ogney-multiplayer.onrender.com');
@@ -2329,17 +2350,17 @@ const Net = (() => {
      const timer=setTimeout(()=>{socket.close();finish(false);},90000);
      socket.onopen=()=>socket.send(JSON.stringify(answer.trim()?{type:'join',code:answer.trim()}:{type:'create'}));
      socket.onmessage=e=>{if(ws!==socket)return;let m;try{m=JSON.parse(e.data);}catch{return;}
-       if(m.type==='welcome'){id=m.id;code=m.code;finish(true);}
+       if(m.type==='welcome'){id=m.id;code=m.code;refreshStatus();finish(true);}
        if(m.type==='peers'){list=m.peers;listener?.();}
        if(m.type==='error'){alert(m.message==='Room full'?'Комната заполнена':'Комната не найдена');socket.close();finish(false);}
-       if(m.type==='pong')ping=Date.now()-m.t;
+       if(m.type==='pong'){ping=Date.now()-m.t;refreshStatus();}
      };
-     socket.onclose=()=>{finish(false);if(ws===socket){ws=null;list=[];id=null;listener?.();}};
+     socket.onclose=()=>{finish(false);if(ws===socket){ws=null;list=[];id=null;refreshStatus();listener?.();}};
      socket.onerror=()=>finish(false);
    });
  }
  setInterval(()=>{if(ws?.readyState===1)ws.send(JSON.stringify({type:'ping',t:Date.now()}));},3000);
- return {init,peers:()=>list.filter(p=>p.peer!==id),set(patch){if(ws?.readyState===1&&ws.bufferedAmount<262144)ws.send(JSON.stringify({type:'presence',patch}));},listen(fn){listener=fn;},leave(){listener=null;const old=ws;ws=null;list=[];id=null;code=null;old?.close();},get ready(){return ws?.readyState===1&&!!id;},get self(){return id;},get code(){return code;},get ping(){return ping;}};
+ return {init,peers:()=>list.filter(p=>p.peer!==id),set(patch){if(ws?.readyState===1&&ws.bufferedAmount<262144)ws.send(JSON.stringify({type:'presence',patch}));},listen(fn){listener=fn;},leave(){listener=null;const old=ws;ws=null;list=[];id=null;code=null;ping=null;refreshStatus();old?.close();},get ready(){return ws?.readyState===1&&!!id;},get self(){return id;},get code(){return code;},get ping(){return ping;}};
 })();
 </script>
 <script>
