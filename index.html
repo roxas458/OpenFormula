@@ -3053,7 +3053,7 @@ const App = (() => {
     });
   }
   const applySound = () => { Sound.setVolume(settings.sound ? 0.6 : 0); persist(); };
-  const persist = () => save('five-lights-settings', settings);
+  const persist = () => save('openformula-settings', settings);
 
   function leaveRace() {
     race = null; locals = []; session = null; paused = false; parts.length = 0;
@@ -3088,11 +3088,11 @@ const App = (() => {
       for (const r of table.slice(10)) if (r.human) model.standings.push(r);
       model.standingsTitle = finished ? `Чемпион: ${table[0].name}` : `Личный зачёт после этапа ${champ.round} из ${ROUNDS.length}`;
       if (!finished) {
-        save('five-lights-champ', champ);
+        save('openformula-champ', champ);
         const list = session.cfg.players;
         model.nextLabel = 'Следующий этап: ' + trackById(ROUNDS[champ.round]).name;
         model.next = () => startRace(raceCfg(list, { champ: true }), { champ: true });
-      } else { champ = null; save('five-lights-champ', null); }
+      } else { champ = null; save('openformula-champ', null); }
     } else if (session.net === 'host') {
       model.nextLabel = 'Ещё раз'; model.next = hostStart;
     } else if (session.net === 'guest') {
@@ -3136,7 +3136,7 @@ const App = (() => {
         const list = playerList();
         if (settings.champ) {
           champ = { round: 0, points: {}, players: list, laps: settings.laps, diff: settings.diff, grid: settings.grid };
-          save('five-lights-champ', champ);
+          save('openformula-champ', champ);
           startRace(raceCfg(list, { champ: true }), { champ: true });
         } else startRace(raceCfg(list));
       },
@@ -3332,8 +3332,15 @@ const App = (() => {
 
   async function start(data) {
     canvas = document.getElementById('view');
-    Object.assign(settings, load('five-lights-settings') || {}, data.settings || {});
-    champ = data.champ || load('five-lights-champ');
+    for (const suffix of ['settings','champ']) {
+      try {
+        const key='openformula-'+suffix, old='five-lights-'+suffix;
+        if(localStorage.getItem(key)===null && localStorage.getItem(old)!==null)
+          localStorage.setItem(key,localStorage.getItem(old));
+      } catch(e) { /* storage unavailable */ }
+    }
+    Object.assign(settings, load('openformula-settings') || {}, data.settings || {});
+    champ = data.champ || load('openformula-champ');
     if (champ && !(champ.round < ROUNDS.length && Array.isArray(champ.players) && champ.points)) champ = null;
     if (!driverById(settings.driver)) settings.driver = 'HAM';
     if (!TRACKS.some((t) => t.id === settings.trackId)) settings.trackId = 'monza';
