@@ -995,13 +995,17 @@ function buildWorld(track) {
   if(def.id==='monaco'){
     for(let i=0;i<N;i+=Math.max(1,Math.round(35/ds))){const d=WL[i]+14;prop(i,-d,15,12+R()*22,22,[.65,.58,.48]);}
     const from=Math.floor(N*.48),to=Math.floor(N*.53);
-    for(let i=from;i<to;i++){const d=hw+1.5;strip(i,-d,d,5.8,5.8,[.34,.34,.36],{});strip(i,-d,-d,0,5.8,[.42,.42,.44],{});strip(i,d,d,5.8,0,[.42,.42,.44],{});}
+    for(let i=from;i<to;i++){const d=hw+1.5;strip(i,-d,d,5.8,5.8,[.34,.34,.36],{});strip(i,-d,-d,0,5.8,[.42,.42,.44],{});strip(i,d,d,5.8,0,[.42,.42,.44],{});if(i%Math.max(1,Math.round(12/ds))===0){const p=P(i,0,5.5);chunkAt(p).box(p[0],p[1],p[2],hw*1.6,.12,.35,[1,.92,.72],{m:0},Math.atan2(TX[i],TZ[i]));}}
   }
   if(def.id==='silverstone')for(let j=0;j<5;j++)prop(Math.floor(N*(.05+j*.035)),-(hw+30),28,5,45,[.32,.36,.4]);
   if(def.id==='suzuka')for(let j=0;j<8;j++)prop(Math.floor(N*(.1+j*.012)),hw+24,8,7,12,[.75,.2,.16]);
   if(def.id==='interlagos')for(let j=0;j<10;j++)prop(Math.floor(N*(.6+j*.018)),-(hw+35),12,8+R()*8,14,[.65,.55,.42]);
   if(def.id==='bahrain')for(let j=0;j<6;j++)prop(Math.floor(N*(.03+j*.02)),hw+30,14,10+j*2,16,[.75,.64,.45]);
   if(def.id==='yas')for(let j=0;j<12;j++)prop(Math.floor(N*(.65+j*.012)),hw+28,12,8+Math.sin(j*.3)*5,16,[.48,.65,.76]);
+  if(['bahrain','yas','silverstone','suzuka','interlagos','monaco'].includes(def.id)){
+    const palette={bahrain:[.85,.72,.48],yas:[.3,.65,.8],silverstone:[.25,.35,.55],suzuka:[.8,.22,.2],interlagos:[.25,.65,.35],monaco:[.8,.75,.65]};
+    for(let j=0;j<4;j++){const i=Math.floor(N*(.12+j*.19)),d=WR[i]+12;for(let tier=0;tier<5;tier++)prop(i,d+tier*1.6,1.8,1+tier*.7,24,palette[def.id]);if(def.sky==='night'||def.sky==='evening'){prop(i,d+10,.45,18,.45,[.45,.45,.48]);const p=P(i,d+10,18);chunkAt(p).box(p[0],p[1],p[2],3,.5,1,[1,.96,.8],{m:0});}}
+  }
   /* ---- рельеф ---- */
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9;
   for (let i = 0; i < N; i++) { minX = Math.min(minX, X[i]); maxX = Math.max(maxX, X[i]); minZ = Math.min(minZ, Z[i]); maxZ = Math.max(maxZ, Z[i]); minY = Math.min(minY, Y[i]); }
