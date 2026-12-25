@@ -2472,7 +2472,7 @@ const HUD = (() => {
       p.best.classList.toggle('purple', !!(race.fastest && race.fastest.id === c.id));
       txt(p.speed, String(Math.round(Math.abs(c.v) * 3.6)));
       txt(p.gear, c.gear < 0 ? 'R' : c.gear === 0 ? 'N' : String(c.gear));
-      txt(p.el.querySelector('.condition'), 'Повреждения '+Math.round(c.damage*100)+'% · Износ шин '+Math.round(c.wear*100)+'%');
+      txt(p.el.querySelector('.condition'), 'Повреждения '+Math.round(c.damage*100)+'% · '+['Soft','Medium','Hard'][c.compound]+' '+Math.round(c.wear*100)+'% · Шины '+Math.round(c.tyreTemp)+'°C · Тормоза '+Math.round(c.brakeTemp)+'°C');
       p.ers.style.width = (c.ers * 100).toFixed(0) + '%';
       p.ot.style.width = (c.otAllow * 100).toFixed(0) + '%';
       p.fsm.classList.toggle('on', c.sm); p.fot.classList.toggle('on', c.ot); p.fot.classList.toggle('ready', !c.ot && c.otAllow > 0);
