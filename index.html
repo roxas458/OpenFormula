@@ -1756,7 +1756,7 @@ class Race {
       else if (c.remote || guest) this.stepGhost(c, dt);
       else this.stepAI(c, dt);
     }
-    if (this.phase !== 'lights') { this.collide(dt); if (!guest) for (const c of this.cars) c.wear = clamp(c.wear + Math.abs(c.v) * dt / 25000, 0, 1); }
+    if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) c.wear = clamp(c.wear + Math.abs(c.v) * dt / 25000, 0, 1); }
     for (const c of this.cars) this.progress(c);
     this.order();
     if (!guest) this.checkEnd();
@@ -2005,11 +2005,11 @@ class Race {
         if (o > best && d > 0.01) { best = o; nx = dx / d; nz = dz / d; }
       }
       if (!best) continue;
-      const movable = (c) => c.local || (!c.remote && !this.cfg.guest);
+      const movable = (c) => !this.cfg.guest;
       const wa = movable(A) ? (A.local && !B.local ? 0.65 : movable(B) ? 0.5 : 1) : 0;
       const wb = movable(B) ? (movable(A) ? 1 - wa : 1) : 0;
       const push = (c, sx, sz, amt) => {
-        if (c.local) { c.x += sx * amt; c.z += sz * amt; return; }
+        if (c.local || c.remote) { c.x += sx * amt; c.z += sz * amt; if(c.remote){const at=T.at(c.s);c.total+=(sx*at.tx+sz*at.tz)*amt;c.d+=(sx*at.rx+sz*at.rz)*amt;} return; }
         const at = T.at(c.s);
         c.d = clamp(c.d + (sx * at.rx + sz * at.rz) * amt, -T.hw, T.hw);
         c.total += (sx * at.tx + sz * at.tz) * amt * 0.6;
@@ -2098,7 +2098,8 @@ class Race {
     const c = {};
     for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000)];
     const h = this.humans.find((x) => x.local);
-    return { p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
+    const remote = this.humans.find(x=>x.remote);
+    return { correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
   }
   playerState(h) {
     const r = (x, k = 100) => Math.round(x * k) / k;
@@ -2127,6 +2128,12 @@ class Race {
       if (!c.remote) c.net = { total: a[0], d: a[1], v: a[2], age: 0 };
     }
     if (snap.me) this.applyRemote(snap.me);
+    const q=snap.correction, local=this.humans.find(c=>c.local);
+    if(local&&q&&q.id===local.id&&[q.x,q.z,q.v,q.total,q.d].every(Number.isFinite)&&this.phase==='race'){
+      const error=Math.hypot(q.x-local.x,q.z-local.z);
+      if(error>15){local.x=q.x;local.z=q.z;local.total=q.total;local.d=q.d;local.v=q.v;local.s=mod(local.total,this.track.L);}
+      else if(error>3){local.x=lerp(local.x,q.x,0.12);local.z=lerp(local.z,q.z,0.12);local.v=lerp(local.v,q.v,0.12);}
+    }
   }
 }
 </script>
@@ -2413,7 +2420,7 @@ const HUD = (() => {
 <div class="card times"><div class="cur">0.000</div><div class="row"><span>прошлый</span><b class="last">—</b></div><div class="row"><span>лучший</span><b class="best">—</b></div></div>
 <div class="card drive"><div class="speed"><b>0</b><span>км/ч</span></div><div class="gear">N</div>
 <div class="bars"><label>ERS</label><i class="ers"><u></u></i><label>OVERTAKE</label><i class="otb"><u></u></i></div>
-<div class="flags"><span class="f-sm">ПРЯМОЙ РЕЖИМ</span><span class="f-ot">OVERTAKE</span><span class="f-bst">BOOST</span><span class="f-slip">СЛИПСТРИМ</span></div></div>
+<div class="condition" style="font-size:11px;margin:5px 0"></div><div class="flags"><span class="f-sm">ПРЯМОЙ РЕЖИМ</span><span class="f-ot">OVERTAKE</span><span class="f-bst">BOOST</span><span class="f-slip">СЛИПСТРИМ</span></div></div>
 <canvas class="map" width="240" height="240"></canvas><div class="radio"></div><div class="banner"></div>`;
       p.querySelector('.who').textContent = car.driver.name + ' · ' + car.team.name;
       root().appendChild(p);
@@ -2463,6 +2470,7 @@ const HUD = (() => {
       p.best.classList.toggle('purple', !!(race.fastest && race.fastest.id === c.id));
       txt(p.speed, String(Math.round(Math.abs(c.v) * 3.6)));
       txt(p.gear, c.gear < 0 ? 'R' : c.gear === 0 ? 'N' : String(c.gear));
+      txt(p.el.querySelector('.condition'), 'Повреждения '+Math.round(c.damage*100)+'% · Износ шин '+Math.round(c.wear*100)+'%');
       p.ers.style.width = (c.ers * 100).toFixed(0) + '%';
       p.ot.style.width = (c.otAllow * 100).toFixed(0) + '%';
       p.fsm.classList.toggle('on', c.sm); p.fot.classList.toggle('on', c.ot); p.fot.classList.toggle('ready', !c.ot && c.otAllow > 0);
@@ -3237,9 +3245,9 @@ const App = (() => {
       if (st && st.n === s.n && st.k !== s.lastK && st.c && typeof st.c === 'object') {
         s.lastK = st.k;
         const c = {};
-        for (const d of ALL_DRIVERS) { const a = st.c[d.id]; if (Array.isArray(a) && a.length === 6 && a.every(Number.isFinite)) c[d.id] = a; }
+        for (const d of ALL_DRIVERS) { const a = st.c[d.id]; if (Array.isArray(a) && (a.length === 6 || a.length === 8) && a.every(Number.isFinite)) c[d.id] = a; }
         const me = st.me && ['total', 'd', 'v', 'x', 'z', 'h', 'steer'].every((k) => Number.isFinite(st.me[k])) ? { ...st.me, best: num(st.me.best) } : null;
-        race.applyHost({ p: st.p === 'lights' ? 'lights' : 'race', l: num(st.l), rt: num(st.rt), c, me });
+        race.applyHost({ correction: st.correction, p: st.p === 'lights' ? 'lights' : 'race', l: num(st.l), rt: num(st.rt), c, me });
       }
       const res = p.presence.res;
       if (res && res.n === s.n && race.phase !== 'done' && Array.isArray(res.rows)) applyResults(res);
