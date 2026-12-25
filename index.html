@@ -2100,8 +2100,9 @@ class Race {
   measure(c,dt) {
     const now=this.raceTime,L=this.track.L,v=Math.max(0,c.v)*3.6;
     let t=c.telemetry;
-    if(!t){c.telemetry={prevV:v,prevTotal:c.total,prevTime:now,prevFuel:c.fuel,sectorTime:null,sectors:[0,0,0],best:[0,0,0],launch:v<2?now:null,accel:[0,0,0],braking:null,brakeDistance:0,brakeFrom:0,lapFuel:0,used:0,recovered:0,last:null,top:v};return;}
+    if(!t){c.telemetry={prevV:v,prevTotal:c.total,prevTime:now,prevFuel:c.fuel,sectorTime:null,sectors:[0,0,0],best:[0,0,0],launch:v<2?now:null,accel:[0,0,0],braking:null,brakeDistance:0,brakeFrom:0,lapFuel:0,used:0,recovered:0,last:null,top:v,colors:['','',''],samples:[],sampleAt:0,reference:null,delta:null};return;}
     t.top=Math.max(t.top,v);
+    if(c.local&&now>=t.sampleAt){t.sampleAt=now+0.1;if(t.samples.length>=36000)t.samples.shift();t.samples.push([now,c.total,v,c.throttle||0,c.brake||0,c.fuel,c.ers]);}
     if(v<2&&t.prevV>=2){t.launch=now;t.accel=[0,0,0];}
     if(t.launch!==null)for(let i=0;i<3;i++){const target=(i+1)*100;if(!t.accel[i]&&t.prevV<target&&v>=target)t.accel[i]=Math.max(0.001,t.prevTime+(now-t.prevTime)*(target-t.prevV)/(v-t.prevV)-t.launch);}
     if(c.brake>0.5&&t.prevV>=100&&!t.braking)t.braking={from:t.prevV,distance:0};
@@ -2111,10 +2112,11 @@ class Race {
     if(b>a&&b-a===1&&c.total>t.prevTotal&&b>=0){
       const cross=t.prevTime+(now-t.prevTime)*(b*L/3-t.prevTotal)/(c.total-t.prevTotal);
       const idx=(b+2)%3;
-      if(t.sectorTime!==null){const elapsed=cross-t.sectorTime;if(elapsed>0){t.sectors[idx]=elapsed;if(!t.best[idx]||elapsed<t.best[idx])t.best[idx]=elapsed;if(!this.sectorBest[idx]||elapsed<this.sectorBest[idx])this.sectorBest[idx]=elapsed;}}
-      if(b%3===0){if(b>0)t.last={fuel:t.lapFuel,used:t.used,recovered:t.recovered,sectors:t.sectors.slice()};t.lapFuel=0;t.used=0;t.recovered=0;t.sectors=[0,0,0];}
+      if(t.sectorTime!==null){const elapsed=cross-t.sectorTime;if(elapsed>0){t.sectors[idx]=elapsed;t.colors[idx]=!this.sectorBest[idx]||elapsed<=this.sectorBest[idx]?'purple':!t.best[idx]||elapsed<=t.best[idx]?'green':'yellow';if(!t.best[idx]||elapsed<t.best[idx])t.best[idx]=elapsed;if(!this.sectorBest[idx]||elapsed<this.sectorBest[idx])this.sectorBest[idx]=elapsed;}}
+      if(b%3===0){if(b>0&&t.sectors.every(x=>x>0)){const lap=t.sectors.reduce((a,b)=>a+b,0);if(!t.reference||lap<t.reference.time)t.reference={time:lap,sectors:t.sectors.slice()};}if(b>0)t.last={fuel:t.lapFuel,used:t.used,recovered:t.recovered,sectors:t.sectors.slice()};t.lapFuel=0;t.used=0;t.recovered=0;t.sectors=[0,0,0];}
       t.sectorTime=cross;
     }
+    if(t.reference&&t.sectorTime!==null){const fraction=((c.total%L)+L)%L/L*3;const i=Math.min(2,Math.floor(fraction));const expected=t.reference.sectors[i]*(fraction-i);t.delta=now-t.sectorTime-expected;}
     t.prevV=v;t.prevTotal=c.total;t.prevTime=now;t.prevFuel=c.fuel;
   }
   progress(c) {
@@ -2185,7 +2187,7 @@ class Race {
     for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000),r(car.tyreTemp),r(car.brakeTemp),car.compound,r(car.engineDamage,1000),r(car.wingDamage,1000),r(car.suspensionDamage,1000),...car.wheels.flatMap(w=>[r(w.temp),r(w.wear,1000),r(w.travel,10000)]),r(car.fuel,100),r(car.bodyRoll,1000),r(car.bodyPitch,1000),r(car.locked,1000),...car.wheels.flatMap(w=>[r(w.discTemp),r(w.load,1000),r(w.slipRatio,1000)]),r(car.ers,1000),r(car.turbo,1000),r(car.engineTemp),r(car.electricKW),r(car.iceKW),car.gear,r(car.rpm),car.energyMode,r(car.yawRate,1000),r(car.lateralSlip,1000)];
     const h = this.humans.find((x) => x.local);
     const remote = this.humans.find(x=>x.remote);
-    return { correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
+    return { sectorBest:this.sectorBest.slice(), correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
   }
   playerState(h) {
     const r = (x, k = 100) => Math.round(x * k) / k;
@@ -2514,9 +2516,10 @@ const HUD = (() => {
 <div class="card times"><div class="cur">0.000</div><div class="row"><span>прошлый</span><b class="last">—</b></div><div class="row"><span>лучший</span><b class="best">—</b></div></div>
 <div class="card drive"><div class="speed"><b>0</b><span>км/ч</span></div><div class="gear">N</div>
 <div class="bars"><label>ERS</label><i class="ers"><u></u></i><label>OVERTAKE</label><i class="otb"><u></u></i></div>
-<div class="telemetry" style="font-size:10px;line-height:1.3;margin:4px 0"></div><div class="condition" style="font-size:11px;margin:5px 0"></div><div class="flags"><span class="f-sm">ПРЯМОЙ РЕЖИМ</span><span class="f-ot">OVERTAKE</span><span class="f-bst">BOOST</span><span class="f-slip">СЛИПСТРИМ</span></div></div>
+<div class="sector-strip" style="display:flex;gap:4px"></div><canvas class="trace" width="240" height="50" style="width:100%;height:50px"></canvas><button class="csv-export" style="pointer-events:auto;font-size:10px">CSV</button><div class="telemetry" style="font-size:10px;line-height:1.3;margin:4px 0"></div><div class="condition" style="font-size:11px;margin:5px 0"></div><div class="flags"><span class="f-sm">ПРЯМОЙ РЕЖИМ</span><span class="f-ot">OVERTAKE</span><span class="f-bst">BOOST</span><span class="f-slip">СЛИПСТРИМ</span></div></div>
 <canvas class="map" width="240" height="240"></canvas><div class="radio"></div><div class="banner"></div>`;
       p.querySelector('.who').textContent = car.driver.name + ' · ' + car.team.name;
+      p.querySelector('.csv-export').onclick=()=>{const rows=car.telemetry?.samples||[];const blob=new Blob(['time_s,distance_m,speed_kmh,throttle,brake,fuel_kg,ers_fraction\n'+rows.map(r=>r.join(',')).join('\n')],{type:'text/csv'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='openformula-'+car.id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
       root().appendChild(p);
       const q = (s) => p.querySelector(s);
       return { car, el: p, pos: q('.pos b'), lap: q('.lap'), cur: q('.cur'), last: q('.last'), best: q('.best'), speed: q('.speed b'), gear: q('.gear'), ers: q('.ers u'), ot: q('.otb u'),
@@ -2565,6 +2568,7 @@ const HUD = (() => {
       txt(p.gear, c.gear < 0 ? 'R' : c.gear === 0 ? 'N' : String(c.gear));
       txt(p.el.querySelector('.condition'), 'Повреждения '+Math.round(c.damage*100)+'% · '+['Soft','Medium','Hard'][c.compound]+' '+Math.round(c.wear*100)+'% · Шины '+Math.round(c.tyreTemp)+'°C · Тормоза '+Math.round(c.brakeTemp)+'°C · Топливо '+c.fuel.toFixed(1)+' кг'+(c.locked>0.1?' · LOCK':'')+' · ДВС '+Math.round(c.engineTemp)+'°C · MGU-K '+Math.round(c.electricKW)+' кВт · '+['SAVE','BAL','ATTACK'][c.energyMode]+' | '+c.wheels.map((w,i)=>['FL','FR','RL','RR'][i]+': '+Math.round(w.temp)+'°/'+Math.round(w.wear*100)+'%/'+Math.round(w.discTemp)+'°').join(' · '));
       const t=c.telemetry;if(t){const fmt=x=>x?x.toFixed(2):'—';txt(p.el.querySelector('.telemetry'),'S1/S2/S3: '+t.sectors.map(fmt).join(' / ')+' · PB '+t.best.map(fmt).join('/')+' · ABS '+race.sectorBest.map(fmt).join('/')+' | 0–100/200/300: '+t.accel.map(fmt).join('/')+' с · Vmax '+Math.round(t.top)+' · Торможение '+(t.brakeDistance?Math.round(t.brakeFrom)+'–5: '+t.brakeDistance.toFixed(1)+' м':'—')+' | Круг: '+t.lapFuel.toFixed(2)+' кг / '+t.used.toFixed(2)+' МДж / +'+t.recovered.toFixed(2)+' МДж');}
+      if(t&&towerClock<=0){const strip=p.el.querySelector('.sector-strip');strip.replaceChildren(...t.colors.map((color,i)=>{const e=document.createElement('span');e.textContent='S'+(i+1)+' '+(t.sectors[i]||t.last?.sectors[i]||0).toFixed(2);e.style.cssText='flex:1;font-size:10px;color:'+({purple:'#d084ff',green:'#50df80',yellow:'#f5d64e'}[color]||'#aaa');return e;}));if(t.delta!==null){const e=document.createElement('span');e.textContent=(t.delta>=0?'+':'')+t.delta.toFixed(2);strip.append(e);}const canvas=p.el.querySelector('.trace'),g=canvas.getContext('2d'),rows=t.samples.slice(-120);g.clearRect(0,0,240,50);for(const [idx,scale,color] of [[2,378,'#fff'],[3,1,'#50df80'],[4,1,'#ff5050']]){g.strokeStyle=color;g.beginPath();rows.forEach((r,i)=>{const x=i*239/Math.max(1,rows.length-1),y=49-Math.min(1,r[idx]/scale)*48;i?g.lineTo(x,y):g.moveTo(x,y);});g.stroke();}}
       p.ers.style.width = (c.ers * 100).toFixed(0) + '%';
       p.ot.style.width = (c.otAllow * 100).toFixed(0) + '%';
       p.fsm.classList.toggle('on', c.sm); p.fot.classList.toggle('on', c.ot); p.fot.classList.toggle('ready', !c.ot && c.otAllow > 0);
@@ -3343,6 +3347,7 @@ const App = (() => {
         const c = {};
         for (const d of ALL_DRIVERS) { const a = st.c[d.id]; if (Array.isArray(a) && (a.length === 6 || a.length === 8 || a.length === 14 || a.length === 26 || a.length === 30 || a.length === 42 || a.length === 50 || a.length === 52) && a.every(Number.isFinite)) c[d.id] = a; }
         const me = st.me && ['total', 'd', 'v', 'x', 'z', 'h', 'steer'].every((k) => Number.isFinite(st.me[k])) ? { ...st.me, best: num(st.me.best) } : null;
+        if(Array.isArray(st.sectorBest)&&st.sectorBest.length===3&&st.sectorBest.every(x=>Number.isFinite(x)&&x>=0&&x<1000))race.sectorBest=st.sectorBest.slice();
         race.applyHost({ correction: st.correction, p: st.p === 'lights' ? 'lights' : 'race', l: num(st.l), rt: num(st.rt), c, me });
       }
       const res = p.presence.res;
