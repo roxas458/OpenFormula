@@ -2,7 +2,7 @@ const http=require('node:http');
 const {WebSocketServer,WebSocket}=require('ws');
 const {randomBytes}=require('node:crypto');
 const rooms=new Map();
-const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('Five Lights multiplayer');});
+const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('OpenFormula multiplayer');});
 const wss=new WebSocketServer({server,maxPayload:65536});
 function broadcast(room){const data=JSON.stringify({type:'peers',peers:[...room.members.values()].map(m=>({peer:m.id,presence:m.presence}))});for(const m of room.members.values())if(m.ws?.readyState===WebSocket.OPEN&&m.ws.bufferedAmount<262144)m.ws.send(data);}
 wss.on('connection',ws=>{
