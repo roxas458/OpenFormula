@@ -1762,6 +1762,7 @@ class Race {
     } else this.raceTime += dt;
 
     for (const c of this.cars) {
+      if(c.local&&this.phase==='race'){const inp=inputs[c.player]||{};if(inp.pitCycle)c.pitChoice=((c.pitChoice??5)+1)%6;if(inp.pit&&!c.pitPhase){c.pitRequest=true;c.pitSeq=(c.pitSeq||0)+1;}}
       if(this.phase==='race'&&!guest&&!c.finished&&this.pitStep(c,inputs[c.player]||{},dt))continue;
       if (c.local) {if(!(guest&&c.pitPhase))this.stepPlayer(c, inputs[c.player] || {}, dt);}
       else if (c.remote || guest) this.stepGhost(c, dt);
@@ -1775,15 +1776,15 @@ class Race {
   }
   pitStep(c,inp,dt) {
     const L=this.track.L,water=this.water[Math.floor(mod(c.s,L)/this.track.ds)%this.track.N]||0;
-    if(c.local&&inp.pit)c.pitRequest=true;
+    
     if(!c.local&&!c.remote&&c.lapsDone+1<this.cfg.laps&&(c.wear>0.48||c.wingDamage>0.45||(water>0.45&&c.compound<3)||(water<0.15&&c.compound>=3)))c.pitRequest=true;
-    if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitTarget=water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitBox=c.total+Math.max(30,L*0.035);}
+    if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;c.pitBox=c.total+Math.max(30,L*0.035);}
     if(!c.pitPhase)return false;
     c.throttle=0;c.brake=0;
     if(c.pitPhase===1){c.v=Math.min(80/3.6,Math.max(8,c.v-12*dt));c.total=Math.min(c.pitBox,c.total+c.v*dt);if(c.total>=c.pitBox-0.01){c.pitPhase=2;c.pitTimer=2.5+(c.wingDamage>0.15?5:0);c.v=0;}}
-    else if(c.pitPhase===2){c.v=0;c.pitTimer-=dt;if(c.pitTimer<=0){c.compound=c.pitTarget;c.wheels.forEach(w=>{w.wear=0;w.temp=65;w.puncture=0;w.dirt=0;});c.wear=0;c.tyreTemp=65;c.wingDamage=0;c.pitCount=(c.pitCount||0)+1;c.pitPhase=3;c.pitExit=c.total+80;}}
-    else {c.v=Math.min(80/3.6,c.v+8*dt);c.total+=c.v*dt;if(c.total>=c.pitExit)c.pitPhase=0;}
-    c.s=mod(c.total,L);c.d=this.track.hw+2;this.placeOnRail(c);return true;
+    else if(c.pitPhase===2){c.v=0;if(!this.cars.some(o=>o!==c&&o.team===c.team&&o.pitPhase===2&&((o.pitStart??0)<(c.pitStart??0)||((o.pitStart??0)===(c.pitStart??0)&&o.id<c.id))))c.pitTimer-=dt;if(c.pitTimer<=0){c.compound=c.pitTarget;c.wheels.forEach(w=>{w.wear=0;w.temp=65;w.puncture=0;w.dirt=0;});c.wear=0;c.tyreTemp=65;c.wingDamage=0;c.pitCount=(c.pitCount||0)+1;c.pitPhase=3;c.pitExit=c.total+80;}}
+    else {c.v=Math.min(80/3.6,c.v+8*dt);c.total+=c.v*dt;if(c.total>=c.pitExit){c.pitPhase=0;c.pitLoss=Math.max(0,this.raceTime-c.pitStart-(c.total-c.pitEntry)/65);c.d=this.track.hw-0.8;}}
+    c.s=mod(c.total,L);if(c.pitPhase)c.d=this.track.hw+2+Math.min(1,Math.max(0,(c.total-c.pitEntry)/30));this.placeOnRail(c);return true;
   }
   surfaceGrip(c) {
     const T=this.track,i=Math.floor(mod(c.s,T.L)/T.ds)%T.N,off=Math.abs(c.d-T.lineAt(c.s)),rubber=this.rubber[i]||0;
@@ -2222,12 +2223,14 @@ class Race {
   }
   playerState(h) {
     const r = (x, k = 100) => Math.round(x * k) / k;
-    return { id: h.id, total: r(h.total), d: r(h.d), v: r(h.v), x: r(h.x), z: r(h.z), h: r(h.h, 1000), steer: r(h.steer), ers:r(h.ers,1000),turbo:r(h.turbo,1000),engineTemp:r(h.engineTemp),electricKW:r(h.electricKW),iceKW:r(h.iceKW),gear:h.gear,rpm:r(h.rpm),energyMode:h.energyMode, throttle:r(h.throttle||0),brake:r(h.brake||0),longG:r(h.longG||0),latG:r(h.latG||0),locked:r(h.locked||0), laps: h.lapsDone, best: r(h.best, 1000), fin: h.finished ? r(h.finishTime, 1000) : 0 };
+    return { pitSeq:h.pitSeq||0,pitChoice:h.pitChoice??5,id: h.id, total: r(h.total), d: r(h.d), v: r(h.v), x: r(h.x), z: r(h.z), h: r(h.h, 1000), steer: r(h.steer), ers:r(h.ers,1000),turbo:r(h.turbo,1000),engineTemp:r(h.engineTemp),electricKW:r(h.electricKW),iceKW:r(h.iceKW),gear:h.gear,rpm:r(h.rpm),energyMode:h.energyMode, throttle:r(h.throttle||0),brake:r(h.brake||0),longG:r(h.longG||0),latG:r(h.latG||0),locked:r(h.locked||0), laps: h.lapsDone, best: r(h.best, 1000), fin: h.finished ? r(h.finishTime, 1000) : 0 };
   }
   applyRemote(me) {
     if (!me) return;
     const c = this.car(me.id);
     if (!c || !c.remote || ![me.total,me.d,me.v,me.x,me.z,me.h,me.steer,me.best].every(Number.isFinite)) return;
+    if(!this.cfg.guest&&Number.isSafeInteger(me.pitSeq)&&me.pitSeq>(c.pitSeq||0)){c.pitSeq=me.pitSeq;if(!c.pitPhase)c.pitRequest=true;}if(Number.isInteger(me.pitChoice)&&me.pitChoice>=0&&me.pitChoice<=5)c.pitChoice=me.pitChoice;
+    if(!this.cfg.guest&&c.pitPhase)return;
     c.net = { total: me.total, d: me.d, v: me.v, x: me.x, z: me.z, h: me.h, steer: me.steer, age: 0 };
     c.best = me.best;
     for(const [key,min,max] of [['ers',0,1],['turbo',0,1],['engineTemp',65,160],['electricKW',-350,350],['iceKW',0,400],['gear',-1,8],['rpm',0,15000],['energyMode',0,2]])if(Number.isFinite(me[key]))c[key]=clamp(me[key],min,max);
@@ -2299,7 +2302,7 @@ const Input = (() => {
       steer: (any(map.right) || (player === 0 && touch.right) ? 1 : 0) - (any(map.left) || (player === 0 && touch.left) ? 1 : 0),
       boost: any(map.boost) || (player === 0 && !!touch.boost),
       overtake: any(map.ot) || (player === 0 && !!touch.boost),
-      pit:hit(player===0?['KeyP']:['KeyO']),shiftUp:hit(player===0?['KeyX']:['BracketRight']),shiftDown:hit(player===0?['KeyZ']:['BracketLeft']),energyToggle:hit(player===0?['KeyV']:['Backslash']),smToggle: hit(map.sm), camera: hit(map.cam), reset: hit(map.reset), analog: false,
+      pit:hit(player===0?['KeyP']:['KeyO']),pitCycle:hit(player===0?['KeyB']:['KeyN']),shiftUp:hit(player===0?['KeyX']:['BracketRight']),shiftDown:hit(player===0?['KeyZ']:['BracketLeft']),energyToggle:hit(player===0?['KeyV']:['Backslash']),smToggle: hit(map.sm), camera: hit(map.cam), reset: hit(map.reset), analog: false,
     };
     /* один геймпад на двоих достаётся второму игроку */
     const list = pads();
@@ -2600,7 +2603,7 @@ const HUD = (() => {
       p.best.classList.toggle('purple', !!(race.fastest && race.fastest.id === c.id));
       txt(p.speed, String(Math.round(Math.abs(c.v) * 3.6)));
       txt(p.gear, c.gear < 0 ? 'R' : c.gear === 0 ? 'N' : String(c.gear));
-      txt(p.el.querySelector('.condition'), 'Повреждения '+Math.round(c.damage*100)+'% · '+['Soft','Medium','Hard'][c.compound]+' '+Math.round(c.wear*100)+'% · Шины '+Math.round(c.tyreTemp)+'°C · Тормоза '+Math.round(c.brakeTemp)+'°C · Топливо '+c.fuel.toFixed(1)+' кг'+(c.locked>0.1?' · LOCK':'')+' · ДВС '+Math.round(c.engineTemp)+'°C · MGU-K '+Math.round(c.electricKW)+' кВт · '+['SAVE','BAL','ATTACK'][c.energyMode]+' | '+c.wheels.map((w,i)=>['FL','FR','RL','RR'][i]+': '+Math.round(w.temp)+'°/'+Math.round(w.wear*100)+'%/'+Math.round(w.discTemp)+'°').join(' · '));
+      txt(p.el.querySelector('.condition'), 'MFD: '+(c.pitRequest?'BOX · ':'')+['S','M','H','I','W','AUTO'][c.pitChoice??5]+' · B/N выбор · P/O бокс · '+(c.pitLoss?'Потеря '+c.pitLoss.toFixed(1)+' с · ':'')+'Повреждения '+Math.round(c.damage*100)+'% · '+['Soft','Medium','Hard','Intermediate','Wet'][c.compound]+' '+Math.round(c.wear*100)+'% · Шины '+Math.round(c.tyreTemp)+'°C · Тормоза '+Math.round(c.brakeTemp)+'°C · Топливо '+c.fuel.toFixed(1)+' кг'+(c.locked>0.1?' · LOCK':'')+' · ДВС '+Math.round(c.engineTemp)+'°C · MGU-K '+Math.round(c.electricKW)+' кВт · '+['SAVE','BAL','ATTACK'][c.energyMode]+' | '+c.wheels.map((w,i)=>['FL','FR','RL','RR'][i]+': '+Math.round(w.temp)+'°/'+Math.round(w.wear*100)+'%/'+Math.round(w.discTemp)+'°').join(' · '));
       const t=c.telemetry;if(t){const fmt=x=>x?x.toFixed(2):'—';txt(p.el.querySelector('.telemetry'),'S1/S2/S3: '+t.sectors.map(fmt).join(' / ')+' · PB '+t.best.map(fmt).join('/')+' · ABS '+race.sectorBest.map(fmt).join('/')+' | 0–100/200/300: '+t.accel.map(fmt).join('/')+' с · Vmax '+Math.round(t.top)+' · Торможение '+(t.brakeDistance?Math.round(t.brakeFrom)+'–5: '+t.brakeDistance.toFixed(1)+' м':'—')+' | Круг: '+t.lapFuel.toFixed(2)+' кг / '+t.used.toFixed(2)+' МДж / +'+t.recovered.toFixed(2)+' МДж');}
       if(t&&towerClock<=0){const strip=p.el.querySelector('.sector-strip');strip.replaceChildren(...t.colors.map((color,i)=>{const e=document.createElement('span');e.textContent='S'+(i+1)+' '+(t.sectors[i]||t.last?.sectors[i]||0).toFixed(2);e.style.cssText='flex:1;font-size:10px;color:'+({purple:'#d084ff',green:'#50df80',yellow:'#f5d64e'}[color]||'#aaa');return e;}));if(t.delta!==null){const e=document.createElement('span');e.textContent=(t.delta>=0?'+':'')+t.delta.toFixed(2);strip.append(e);}const canvas=p.el.querySelector('.trace'),g=canvas.getContext('2d'),rows=t.samples.slice(-120);g.clearRect(0,0,240,50);for(const [idx,scale,color] of [[2,378,'#fff'],[3,1,'#50df80'],[4,1,'#ff5050']]){g.strokeStyle=color;g.beginPath();rows.forEach((r,i)=>{const x=i*239/Math.max(1,rows.length-1),y=49-Math.min(1,r[idx]/scale)*48;i?g.lineTo(x,y):g.moveTo(x,y);});g.stroke();}}
       p.ers.style.width = (c.ers * 100).toFixed(0) + '%';
