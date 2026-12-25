@@ -1739,7 +1739,7 @@ class Race {
         grid: k + 1, pos: k + 1, total: s, s: mod(s, track.L), d, i: at.i, x: at.x, y: at.y, z: at.z, h: at.h, v: 0,
         telemetry:null, lapsDone: 0, lapStart: 0, lastLap: 0, best: 0, finished: false, finishTime: 0, marks: {}, lastMark: -999,
         ers: 1, turbo:0, engineTemp:90, electricKW:0, iceKW:0, shiftTimer:0, energyMode:1, otAllow: 0, boost: false, ot: false, sm: false, gear: 0, rpm: 4000, steer: 0, throttle: 0, brake: 0,
-        damage: 0, wear: 0, tyreTemp: 75, brakeTemp: 250, compound: Number.isInteger(cfg.compound)&&cfg.compound>=0&&cfg.compound<=4?cfg.compound:1, fuel: Math.min(110,Math.max(8,cfg.laps*2.2+4)), bodyRoll:0, bodyPitch:0, yawRate:0, lateralSlip:0, locked:0, engineDamage: 0, wingDamage: 0, suspensionDamage: 0, loadTransfer: 0, wheels: Array.from({length:4},()=>({travel:0,velocity:0,temp:75,wear:0,load:1,grip:1,slipRatio:0,slipAngle:0,discTemp:250})), rideHeight:0.065, slip: 0, surface: 'road', kerbOn: false, shake: 0, spin: 0, pitch: 0, roll: 0, launch: 0,
+        damage: 0, wear: 0, tyreTemp: 75, brakeTemp: 250, compound: Number.isInteger(cfg.compound)&&cfg.compound>=0&&cfg.compound<=4?cfg.compound:1, fuel: Math.min(110,Math.max(8,cfg.laps*6+4)), bodyRoll:0, bodyPitch:0, yawRate:0, lateralSlip:0, locked:0, engineDamage: 0, wingDamage: 0, suspensionDamage: 0, loadTransfer: 0, wheels: Array.from({length:4},()=>({travel:0,velocity:0,temp:75,wear:0,load:1,grip:1,slipRatio:0,slipAngle:0,discTemp:250})), rideHeight:0.065, slip: 0, surface: 'road', kerbOn: false, shake: 0, spin: 0, pitch: 0, roll: 0, launch: 0,
       });
     });
     this.cars = cars;
@@ -1777,11 +1777,11 @@ class Race {
   pitStep(c,inp,dt) {
     const L=this.track.L,water=this.water[Math.floor(mod(c.s,L)/this.track.ds)%this.track.N]||0;
     
-    if(!c.local&&!c.remote&&c.lapsDone+1<this.cfg.laps&&(c.wear>0.48||c.wingDamage>0.45||(water>0.45&&c.compound<3)||(water<0.15&&c.compound>=3)))c.pitRequest=true;
-    if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;c.pitBox=c.total+Math.max(30,L*0.035);}
+    if(!c.local&&!c.remote&&c.lapsDone+1<this.cfg.laps&&(c.wear>(this.cars.some(o=>o!==c&&o.pos===c.pos-1&&o.total-c.total<100)?0.38:0.55)||c.wingDamage>0.45||(water>0.45&&c.compound<3)||(water<0.15&&c.compound>=3)))c.pitRequest=true;
+    if(!c.pitPhase&&c.pitRequest&&c.s>L*0.88&&c.s<L*0.96){c.pitPhase=1;c.pitRequest=false;c.pitTarget=c.pitChoice>=0&&c.pitChoice<5?c.pitChoice:water>0.7?4:water>0.3?3:c.compound>=3?1:c.compound;c.pitStart=this.raceTime;c.pitEntry=c.total;if(c.local&&c.v>80/3.6+1)c.pitPenalty=5;else c.pitPenalty=0;c.pitBox=c.total+Math.max(30,L*0.035);}
     if(!c.pitPhase)return false;
     c.throttle=0;c.brake=0;
-    if(c.pitPhase===1){c.v=Math.min(80/3.6,Math.max(8,c.v-12*dt));c.total=Math.min(c.pitBox,c.total+c.v*dt);if(c.total>=c.pitBox-0.01){c.pitPhase=2;c.pitTimer=2.5+(c.wingDamage>0.15?5:0);c.v=0;}}
+    if(c.pitPhase===1){c.v=Math.min(80/3.6,Math.max(8,c.v-12*dt));c.total=Math.min(c.pitBox,c.total+c.v*dt);if(c.total>=c.pitBox-0.01){c.pitPhase=2;c.pitTimer=2.5+(c.wingDamage>0.15?5:0)+(c.pitPenalty||0);c.v=0;}}
     else if(c.pitPhase===2){c.v=0;if(!this.cars.some(o=>o!==c&&o.team===c.team&&o.pitPhase===2&&((o.pitStart??0)<(c.pitStart??0)||((o.pitStart??0)===(c.pitStart??0)&&o.id<c.id))))c.pitTimer-=dt;if(c.pitTimer<=0){c.compound=c.pitTarget;c.wheels.forEach(w=>{w.wear=0;w.temp=65;w.puncture=0;w.dirt=0;});c.wear=0;c.tyreTemp=65;c.wingDamage=0;c.pitCount=(c.pitCount||0)+1;c.pitPhase=3;c.pitExit=c.total+80;}}
     else {c.v=Math.min(80/3.6,c.v+8*dt);c.total+=c.v*dt;if(c.total>=c.pitExit){c.pitPhase=0;c.pitLoss=Math.max(0,this.raceTime-c.pitStart-(c.total-c.pitEntry)/65);c.d=this.track.hw-0.8;}}
     c.s=mod(c.total,L);if(c.pitPhase)c.d=this.track.hw+2+Math.min(1,Math.max(0,(c.total-c.pitEntry)/30));this.placeOnRail(c);return true;
@@ -2263,6 +2263,7 @@ class Race {
     if (snap.me) this.applyRemote(snap.me);
     const q=snap.correction, local=this.humans.find(c=>c.local);
     if(local&&q&&q.id===local.id&&[q.x,q.z,q.v,q.total,q.d].every(Number.isFinite)&&this.phase==='race'){
+      if(local.pitPhase){local.x=q.x;local.z=q.z;local.total=q.total;local.d=q.d;local.v=q.v;local.s=mod(q.total,this.track.L);return;}
       const error=Math.hypot(q.x-local.x,q.z-local.z);
       if(error>15){local.x=q.x;local.z=q.z;local.total=q.total;local.d=q.d;local.v=q.v;local.s=mod(local.total,this.track.L);}
       else if(error>3){local.x=lerp(local.x,q.x,0.12);local.z=lerp(local.z,q.z,0.12);local.v=lerp(local.v,q.v,0.12);}
@@ -2553,10 +2554,11 @@ const HUD = (() => {
 <div class="card times"><div class="cur">0.000</div><div class="row"><span>прошлый</span><b class="last">—</b></div><div class="row"><span>лучший</span><b class="best">—</b></div></div>
 <div class="card drive"><div class="speed"><b>0</b><span>км/ч</span></div><div class="gear">N</div>
 <div class="bars"><label>ERS</label><i class="ers"><u></u></i><label>OVERTAKE</label><i class="otb"><u></u></i></div>
-<div class="sector-strip" style="display:flex;gap:4px"></div><canvas class="trace" width="240" height="50" style="width:100%;height:50px"></canvas><button class="csv-export" style="pointer-events:auto;font-size:10px">CSV</button><div class="telemetry" style="font-size:10px;line-height:1.3;margin:4px 0"></div><div class="condition" style="font-size:11px;margin:5px 0"></div><div class="flags"><span class="f-sm">ПРЯМОЙ РЕЖИМ</span><span class="f-ot">OVERTAKE</span><span class="f-bst">BOOST</span><span class="f-slip">СЛИПСТРИМ</span></div></div>
+<div class="sector-strip" style="display:flex;gap:4px"></div><canvas class="trace" width="240" height="50" style="width:100%;height:50px"></canvas><button class="csv-export" style="pointer-events:auto;font-size:10px">CSV</button><div class="telemetry" style="font-size:10px;line-height:1.3;margin:4px 0"></div><div class="strategy-mfd" style="background:#111c;padding:6px;border:1px solid #777;border-radius:4px;font-size:12px;pointer-events:auto"><b>STRATEGY</b> <span class="pit-info"></span><div><button class="pit-cycle" type="button">Шины</button> <button class="pit-call" type="button">BOX</button></div><progress class="tyre-life" max="100" value="100" style="width:100%"></progress></div><div class="condition" style="font-size:11px;margin:5px 0"></div><div class="flags"><span class="f-sm">ПРЯМОЙ РЕЖИМ</span><span class="f-ot">OVERTAKE</span><span class="f-bst">BOOST</span><span class="f-slip">СЛИПСТРИМ</span></div></div>
 <canvas class="map" width="240" height="240"></canvas><div class="radio"></div><div class="banner"></div>`;
       p.querySelector('.who').textContent = car.driver.name + ' · ' + car.team.name;
       p.querySelector('.csv-export').onclick=()=>{const rows=car.telemetry?.samples||[];const blob=new Blob(['time_s,distance_m,speed_kmh,throttle,brake,fuel_kg,ers_fraction\n'+rows.map(r=>r.join(',')).join('\n')],{type:'text/csv'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='openformula-'+car.id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+      p.querySelector('.pit-cycle').onclick=()=>car.pitChoice=((car.pitChoice??5)+1)%6;p.querySelector('.pit-call').onclick=()=>{if(!car.pitPhase){car.pitRequest=true;car.pitSeq=(car.pitSeq||0)+1;}};
       root().appendChild(p);
       const q = (s) => p.querySelector(s);
       return { car, el: p, pos: q('.pos b'), lap: q('.lap'), cur: q('.cur'), last: q('.last'), best: q('.best'), speed: q('.speed b'), gear: q('.gear'), ers: q('.ers u'), ot: q('.otb u'),
@@ -2601,6 +2603,7 @@ const HUD = (() => {
       txt(p.last, c.lastLap ? fmtTime(c.lastLap) : '—');
       txt(p.best, c.best ? fmtTime(c.best) : '—');
       p.best.classList.toggle('purple', !!(race.fastest && race.fastest.id === c.id));
+      const remaining=Math.max(0,1-c.wear),rate=[1.35,1,0.72,1.1,1.2][c.compound]*race.track.L/25000;txt(p.el.querySelector('.pit-info'),['S','M','H','I','W','AUTO'][c.pitChoice??5]+' · '+Math.floor(remaining/Math.max(.01,rate))+' кр. · '+(c.pitPhase?'PIT':c.pitRequest?'BOX':'TRACK'));p.el.querySelector('.tyre-life').value=remaining*100;
       txt(p.speed, String(Math.round(Math.abs(c.v) * 3.6)));
       txt(p.gear, c.gear < 0 ? 'R' : c.gear === 0 ? 'N' : String(c.gear));
       txt(p.el.querySelector('.condition'), 'MFD: '+(c.pitRequest?'BOX · ':'')+['S','M','H','I','W','AUTO'][c.pitChoice??5]+' · B/N выбор · P/O бокс · '+(c.pitLoss?'Потеря '+c.pitLoss.toFixed(1)+' с · ':'')+'Повреждения '+Math.round(c.damage*100)+'% · '+['Soft','Medium','Hard','Intermediate','Wet'][c.compound]+' '+Math.round(c.wear*100)+'% · Шины '+Math.round(c.tyreTemp)+'°C · Тормоза '+Math.round(c.brakeTemp)+'°C · Топливо '+c.fuel.toFixed(1)+' кг'+(c.locked>0.1?' · LOCK':'')+' · ДВС '+Math.round(c.engineTemp)+'°C · MGU-K '+Math.round(c.electricKW)+' кВт · '+['SAVE','BAL','ATTACK'][c.energyMode]+' | '+c.wheels.map((w,i)=>['FL','FR','RL','RR'][i]+': '+Math.round(w.temp)+'°/'+Math.round(w.wear*100)+'%/'+Math.round(w.discTemp)+'°').join(' · '));
