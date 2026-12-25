@@ -14,3 +14,7 @@ test('aero grows with speed and wake reduces front load',()=>{const c={v:40,tota
 const powerSource=html.slice(html.indexOf('  powertrain(c,'),html.indexOf('  gearbox(c,'));
 const hybrid=vm.runInNewContext('({'+powerSource+'})',{clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),lerp:(a,b,t)=>a+(b-a)*t});
 test('hybrid deployment and regeneration conserve bounded battery state',()=>{const c={v:70,rpm:10000,turbo:0,engineTemp:90,engineDamage:0,ers:0.5,energyMode:2,fuel:20,power:1,shiftTimer:0,boost:true};const p=hybrid.powertrain(c,1,0,1);assert.ok(p>0&&c.ers<0.5&&c.electricKW<=350);const before=c.ers;hybrid.powertrain(c,0,1,1);assert.ok(c.ers>before&&c.ers<=1);c.fuel=0;assert.equal(hybrid.powertrain(c,1,0,1),0);});
+
+const yawSource=html.slice(html.indexOf('  integrateYaw(c,'),html.indexOf('  project(c, dt) {'));
+const handling=vm.runInNewContext('({'+yawSource+'})',{clamp:(v,a,b)=>Math.max(a,Math.min(b,v))});
+test('yaw responds progressively and remains bounded',()=>{const c={v:50,fuel:20,yawRate:0,h:0};handling.integrateYaw(c,0.01,20,1/120);assert.ok(c.yawRate<0&&c.yawRate>-0.5);for(let i=0;i<240;i++)handling.integrateYaw(c,0.01,20,1/120);assert.ok(Math.abs(c.yawRate+0.5)<0.01);c.v=0;for(let i=0;i<120;i++)handling.integrateYaw(c,0,20,1/120);assert.ok(Math.abs(c.yawRate)<0.01);});
