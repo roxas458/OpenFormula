@@ -2709,7 +2709,7 @@ const App = (() => {
   const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch (e) { return null; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* хранилище недоступно */ } };
 
-  const settings = { driver: 'HAM', champ: false, trackId: 'monza', laps: 3, diff: 'amateur', grid: 'mid', assistBrake: true, assistSteer: true, autoSM: true, sound: true };
+  const settings = { driver: 'HAM', champ: false, trackId: 'monza', laps: 3, diff: 'amateur', grid: 'mid', assistBrake: false, assistSteer: false, autoSM: true, sound: true };
   let champ = null;
   let canvas, mode = 'boot', players = 1;
   let race = null, locals = [], cams = [], scene = null, session = null, paused = false, resultsAt = 0, resultsShown = false;
