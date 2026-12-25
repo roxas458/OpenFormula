@@ -407,6 +407,7 @@ const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
    Координаты: x — восток, z — юг; s — метры вдоль оси; d — смещение вправо от оси. */
 const cornerSpeed = (k) => (k <= 0.0047 ? 100 : Math.min(100, Math.sqrt(22 / (k - 0.0045))));
 const brakeDecel = (v) => 17 + 0.004 * v * v;
+const aeroDrag = (v,straight=false,wake=false) => (straight?0.00094:0.00115)*(wake?0.8:1)*v*v+0.25;
 
 function walkSegments(segs, startDeg) {
   let u = 0, v = 0, th = (startDeg * Math.PI) / 180;
@@ -527,6 +528,8 @@ function buildTrack(def) {
     vmax[c] = Math.min(vmax[c], Math.sqrt(vmax[n] * vmax[n] + 2 * brakeDecel(vmax[n]) * 0.82 * ds));
   }
   track.line = off; track.lk = lk; track.vmax = vmax;
+  track.brakingZones=[];for(let i=0;i<N;i++){const j=(i+1)%N;const decel=(vmax[i]**2-vmax[j]**2)/(2*ds);if(decel>5)track.brakingZones.push(i*ds);}
+  track.sectorFractions=def.sectorFractions||[1/3,2/3];
 
   /* Поребрики, зоны прямого режима */
   const windowMaxK = (i, r) => { let m = 0; for (let j = -r; j <= r; j++) { const k = K[mod(i + j, N)]; if (Math.abs(k) > Math.abs(m)) m = k; } return m; };
@@ -1850,7 +1853,7 @@ class Race {
     /* продольная динамика */
     const v = c.v, av = Math.abs(v);
     const aEng = (c.fuel>0?throttle:0) * Math.min((14 + 0.0015 * v * v) * gripScale*(c.surface==='grass'?0.48:c.surface==='gravel'?0.35:1)*(c.kerbOn?0.85:1), power / Math.max(av, 8));
-    let drag = (c.sm ? 0.00094 : 0.00115) * (slipstream ? 0.8 : 1) * v * v + 0.25;
+    let drag = aeroDrag(v,c.sm,slipstream);
     if (c.surface === 'gravel') drag += 8 + 0.13 * av; else if (c.surface === 'grass') drag += 3 + 0.05 * av;
     const slope = at.slope * Math.cos(angDiff(c.h, at.h));
     let nv = v + (aEng - 9.81 * slope * 0.6) * dt;
@@ -2108,15 +2111,16 @@ class Race {
     if(c.brake>0.5&&t.prevV>=100&&!t.braking)t.braking={from:t.prevV,distance:0};
     if(t.braking){t.braking.distance+=(v+t.prevV)/7.2*dt;if(v<5){t.brakeDistance=t.braking.distance;t.brakeFrom=t.braking.from;t.braking=null;}else if(c.brake<0.1)t.braking=null;}
     t.lapFuel+=Math.max(0,t.prevFuel-c.fuel);t.used+=Math.max(0,c.electricKW)*dt/1000;t.recovered+=Math.max(0,-c.electricKW)*dt/1000;
-    const a=Math.floor(t.prevTotal/(L/3)),b=Math.floor(c.total/(L/3));
+    const fractions=this.track.sectorFractions||[1/3,2/3];const sectorIndex=d=>{const lap=Math.floor(d/L),f=d/L-lap;return lap*3+(f>=fractions[1]?2:f>=fractions[0]?1:0);};
+    const a=sectorIndex(t.prevTotal),b=sectorIndex(c.total);
     if(b>a&&b-a===1&&c.total>t.prevTotal&&b>=0){
-      const cross=t.prevTime+(now-t.prevTime)*(b*L/3-t.prevTotal)/(c.total-t.prevTotal);
+      const cross=t.prevTime+(now-t.prevTime)*((Math.floor(b/3)+(b%3===0?0:fractions[b%3-1]))*L-t.prevTotal)/(c.total-t.prevTotal);
       const idx=(b+2)%3;
       if(t.sectorTime!==null){const elapsed=cross-t.sectorTime;if(elapsed>0){t.sectors[idx]=elapsed;t.colors[idx]=!this.sectorBest[idx]||elapsed<=this.sectorBest[idx]?'purple':!t.best[idx]||elapsed<=t.best[idx]?'green':'yellow';if(!t.best[idx]||elapsed<t.best[idx])t.best[idx]=elapsed;if(!this.sectorBest[idx]||elapsed<this.sectorBest[idx])this.sectorBest[idx]=elapsed;}}
       if(b%3===0){if(b>0&&t.sectors.every(x=>x>0)){const lap=t.sectors.reduce((a,b)=>a+b,0);if(!t.reference||lap<t.reference.time)t.reference={time:lap,sectors:t.sectors.slice()};}if(b>0)t.last={fuel:t.lapFuel,used:t.used,recovered:t.recovered,sectors:t.sectors.slice()};t.lapFuel=0;t.used=0;t.recovered=0;t.sectors=[0,0,0];}
       t.sectorTime=cross;
     }
-    if(t.reference&&t.sectorTime!==null){const fraction=((c.total%L)+L)%L/L*3;const i=Math.min(2,Math.floor(fraction));const expected=t.reference.sectors[i]*(fraction-i);t.delta=now-t.sectorTime-expected;}
+    if(t.reference&&t.sectorTime!==null){const f=((c.total%L)+L)%L/L,edges=[0,...fractions,1],i=f>=edges[2]?2:f>=edges[1]?1:0;const expected=t.reference.sectors[i]*(f-edges[i])/(edges[i+1]-edges[i]);t.delta=t.sectors.slice(0,i).reduce((a,b)=>a+b,0)-t.reference.sectors.slice(0,i).reduce((a,b)=>a+b,0)+now-t.sectorTime-expected;}
     t.prevV=v;t.prevTotal=c.total;t.prevTime=now;t.prevFuel=c.fuel;
   }
   progress(c) {
