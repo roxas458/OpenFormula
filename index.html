@@ -987,8 +987,21 @@ function buildWorld(track) {
   };
 
   /* Procedural pit road and team garages */
-  for(let i=Math.floor(N*.88);i<N;i++){strip(i,hw+.4,hw+5,.025,.025,[.17,.18,.19],{});strip(i,hw+.4,hw+.55,.03,.03,[.9,.9,.9],{});}
-  for(let j=0;j<TEAMS.length;j++){const i=Math.floor(N*.915+j*12/ds),p=P(i,hw+9),yaw=Math.atan2(TX[i%N],TZ[i%N]),m=chunkAt(p),hex=TEAMS[j].c1,col=[1,3,5].map(k=>parseInt(hex.slice(k,k+2),16)/255);m.box(p[0],p[1]+1.8,p[2],6,3.6,10,[.24,.25,.27],{},yaw);const q=P(i,hw+5.9,3.1);m.box(q[0],q[1],q[2],.3,.65,9,col,{},yaw);const door=P(i,hw+5.8,1.35);m.box(door[0],door[1],door[2],.15,2.6,7,[.06,.07,.08],{},yaw);for(const off of [-4,4]){const a=P(i+Math.round(off/ds),hw+5.6,1.5);m.box(a[0],a[1],a[2],.35,3,.35,col,{},yaw);}}
+  const side=track.pitSide;
+  for(let i=Math.floor(N*.88);i<N;i++){strip(i,side*(hw+.4),side*(hw+5),.025,.025,[.17,.18,.19],{});strip(i,side*(hw+.4),side*(hw+.55),.03,.03,[.9,.9,.9],{});}
+  for(let j=0;j<TEAMS.length;j++){const i=Math.floor(N*.915+j*12/ds),p=P(i,side*(hw+9)),yaw=Math.atan2(TX[i%N],TZ[i%N]),m=chunkAt(p),hex=TEAMS[j].c1,col=[1,3,5].map(k=>parseInt(hex.slice(k,k+2),16)/255);m.box(p[0],p[1]+1.8,p[2],6,3.6,10,[.24,.25,.27],{},yaw);const q=P(i,side*(hw+5.9),3.1);m.box(q[0],q[1],q[2],.3,.65,9,col,{},yaw);const door=P(i,side*(hw+5.8),1.35);m.box(door[0],door[1],door[2],.15,2.6,7,[.06,.07,.08],{},yaw);for(const off of [-4,4]){const a=P(i+Math.round(off/ds),side*(hw+5.6),1.5);m.box(a[0],a[1],a[2],.35,3,.35,col,{},yaw);}}
+  /* Circuit-specific scenery, kept outside the racing surface. */
+  const prop=(i,d,w,h,l,col)=>{const p=P(i,d),j=mod(i,N);chunkAt(p).box(p[0],p[1]+h/2,p[2],w,h,l,col,{},Math.atan2(TX[j],TZ[j]));};
+  if(def.id==='monaco'){
+    for(let i=0;i<N;i+=Math.max(1,Math.round(35/ds))){const d=WL[i]+14;prop(i,-d,15,12+R()*22,22,[.65,.58,.48]);}
+    const from=Math.floor(N*.48),to=Math.floor(N*.53);
+    for(let i=from;i<to;i++){const d=hw+1.5;strip(i,-d,d,5.8,5.8,[.34,.34,.36],{});strip(i,-d,-d,0,5.8,[.42,.42,.44],{});strip(i,d,d,5.8,0,[.42,.42,.44],{});}
+  }
+  if(def.id==='silverstone')for(let j=0;j<5;j++)prop(Math.floor(N*(.05+j*.035)),-(hw+30),28,5,45,[.32,.36,.4]);
+  if(def.id==='suzuka')for(let j=0;j<8;j++)prop(Math.floor(N*(.1+j*.012)),hw+24,8,7,12,[.75,.2,.16]);
+  if(def.id==='interlagos')for(let j=0;j<10;j++)prop(Math.floor(N*(.6+j*.018)),-(hw+35),12,8+R()*8,14,[.65,.55,.42]);
+  if(def.id==='bahrain')for(let j=0;j<6;j++)prop(Math.floor(N*(.03+j*.02)),hw+30,14,10+j*2,16,[.75,.64,.45]);
+  if(def.id==='yas')for(let j=0;j<12;j++)prop(Math.floor(N*(.65+j*.012)),hw+28,12,8+Math.sin(j*.3)*5,16,[.48,.65,.76]);
   /* ---- рельеф ---- */
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9;
   for (let i = 0; i < N; i++) { minX = Math.min(minX, X[i]); maxX = Math.max(maxX, X[i]); minZ = Math.min(minZ, Z[i]); maxZ = Math.max(maxZ, Z[i]); minY = Math.min(minY, Y[i]); }
@@ -2940,7 +2953,7 @@ PER:['Мастер работы с шинами','Победитель Гран-
     const toggle = (label, key) => h('button', { type: 'button', class: 'toggle' + (s[key] ? ' on' : ''), 'aria-pressed': !!s[key], on: () => m.set(key, !s[key]) }, h('i'), label);
     screen('setup', header('Гонка', m.sub, m.back),
       m.online ? null : h('div', { class: 'group' }, h('label', {}, 'Формат'), h('div', { class: 'seg' },
-        [[false, 'Одна гонка'], [true, 'Чемпионат · 4 этапа']].map(([v, text]) => h('button', { type: 'button', class: s.champ === v ? 'on' : '', on: () => m.set('champ', v) }, text)))),
+        [[false, 'Одна гонка'], [true, 'Чемпионат · 10 этапов']].map(([v, text]) => h('button', { type: 'button', class: s.champ === v ? 'on' : '', on: () => m.set('champ', v) }, text)))),
       h('div', { class: 'tracks' }, TRACKS.map((t, i) => {
         const on = s.champ && !m.online ? i === 0 : s.trackId === t.id;
         return h('button', { type: 'button', class: 'track' + (on ? ' on' : ''), 'aria-pressed': on, on: () => m.set('trackId', t.id), disabled: s.champ && !m.online },
@@ -3014,7 +3027,7 @@ PER:['Мастер работы с шинами','Победитель Гран-
 /* Состояния игры, главный цикл, камеры, частицы, чемпионат и сеть */
 const App = (() => {
   const STEP = 1 / 120;
-  const ROUNDS = ['monza', 'rbr', 'spa', 'lvg'];
+  const ROUNDS = TRACKS.map(t=>t.id);
   const ALL_DRIVERS = TEAMS.flatMap((t) => t.drivers.map((d) => ({ ...d, team: t })));
   const driverById = (id) => ALL_DRIVERS.find((d) => d.id === id);
   const mateOf = (id) => driverById(id).team.drivers.find((d) => d.id !== id).id;
