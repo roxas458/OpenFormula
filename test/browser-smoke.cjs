@@ -24,6 +24,17 @@ const assert = require('node:assert/strict');
   await page.waitForTimeout(3000);
   await page.screenshot({path:'browser-artifacts/race.png'});
   assert.equal(await page.evaluate(()=>App.debug.race.cars.length),22);
+  const benchmark=[];
+  for(const quality of [0,1,2,3]){
+    await page.evaluate(q=>{App.debug.settings.weatherQuality=q;const r=App.debug.race;r.weather.rain=.8;r.weather.target=.8;r.weather.cloud=.9;r.weather.meanWater=.7;r.weather.nextAt=99999;r.water.fill(.7);r.wet=true;},quality);
+    await page.waitForTimeout(1000);
+    const result=await page.evaluate(()=>new Promise(resolve=>{const samples=[];let last=performance.now();function tick(t){samples.push(t-last);last=t;if(samples.length<30)requestAnimationFrame(tick);else{samples.shift();const sorted=samples.slice().sort((a,b)=>a-b);resolve({fps:1000/(samples.reduce((a,b)=>a+b,0)/samples.length),p95:sorted[Math.ceil(sorted.length*.95)-1]});}}requestAnimationFrame(tick);}));
+    benchmark.push({quality,...result});
+    await page.screenshot({path:'browser-artifacts/weather-'+quality+'.png'});
+  }
+  fs.writeFileSync('browser-artifacts/weather-benchmark.json',JSON.stringify(benchmark,null,2));
+  console.log('Weather benchmark',JSON.stringify(benchmark));
+  assert.ok(benchmark.every(x=>Number.isFinite(x.fps)&&x.fps>0));
   assert.deepEqual(errors,[]);
  }finally{if(browser)await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
