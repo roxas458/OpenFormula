@@ -1785,6 +1785,21 @@ class Race {
     if(stopped.length>=2){rc.flag='SC';rc.until=this.raceTime+15;}
     else if(stopped.length===1&&rc.flag!=='SC'){rc.flag='VSC';rc.until=this.raceTime+8;}
     const active=this.cars.filter(c=>!c.finished&&!c.pitPhase).sort((a,b)=>b.total-a.total);
+    if(rc.flag==='SC'&&active.length){
+      if(!rc.safety){rc.safety={total:active[0].total+60,d:this.track.hw+2};}
+      rc.safety.total+=28*dt;rc.safety.d=Math.max(0,rc.safety.d-2*dt);
+    }else if(rc.safety){rc.flag='RESTART';rc.safety.total+=32*dt;rc.safety.d+=2*dt;if(rc.safety.d>this.track.hw+3){rc.safety=null;rc.flag='GREEN';}}
+    const restrictedFlag=['SC','VSC','YELLOW','RESTART'].includes(rc.flag);
+    if(!restrictedFlag)rc.order=null;
+    else if(!rc.order)rc.order=active.map(c=>c.id);
+    for(const c of active){
+      const idx=rc.order?.indexOf(c.id)??-1;
+      if(idx>0){const ahead=active.find(o=>o.id===rc.order[idx-1]);
+        if(ahead&&c.total>ahead.total+3&&(rc.flag!=='YELLOW'||Math.floor(mod(c.s,L)/L*3)===rc.sector)){
+          if(!c.flagPass){c.penalty=(c.penalty||0)+5;c.flagPass=true;c.controlMessage='ILLEGAL OVERTAKE +5s';}
+        }else c.flagPass=false;
+      }
+    }
     for(const c of this.cars){
       if(c.finished||c.pitPhase)continue;
       const sector=Math.min(2,Math.floor(mod(c.s,L)/L*3));
@@ -1796,7 +1811,7 @@ class Race {
       const restricted=rc.flag==='SC'||rc.flag==='VSC'||(rc.flag==='YELLOW'&&sector===rc.sector);
       if(restricted){
         const ahead=active[active.indexOf(c)-1],limit=rc.flag==='SC'?28:rc.flag==='VSC'?42:45;
-        if(c.player<0)c.v=Math.min(c.v,limit,rc.flag==='SC'&&ahead?Math.max(0,ahead.v+(ahead.total-c.total-12)*.5):limit);
+        if(c.player<0)c.v=Math.min(c.v,limit,rc.flag==='SC'&&ahead?Math.max(0,ahead.v+(ahead.total-c.total-12)*.5):rc.flag==='SC'&&rc.safety?Math.max(0,28+(rc.safety.total-c.total-20)*.5):limit);
         else if(c.v>limit+5){c.flagSpeedTime=(c.flagSpeedTime||0)+dt;if(c.flagSpeedTime>3){c.penalty=(c.penalty||0)+5;c.flagSpeedTime=0;}}
         else c.flagSpeedTime=0;
       }else c.flagSpeedTime=0;
@@ -2277,7 +2292,7 @@ class Race {
   }
   applyHost(snap) {
     if (!snap || !snap.c) return;
-    if(snap.control&&['GREEN','YELLOW','SC','VSC'].includes(snap.control.flag))this.control={...snap.control};
+    if(snap.control&&['GREEN','YELLOW','SC','VSC','RESTART'].includes(snap.control.flag))this.control={...snap.control};
     for(const c of this.cars){const p=snap.penalties?.[c.id];if(Array.isArray(p)&&p.every(Number.isFinite)){c.trackWarnings=p[0];c.penalty=p[1];c.blueFlag=!!p[2];}}
     if (snap.p !== 'lights' && this.phase === 'lights') this.go();
     if (this.phase === 'lights' && snap.l !== this.lit) { this.lit = snap.l; this.emit('light', null, snap.l); }
@@ -2639,7 +2654,7 @@ const HUD = (() => {
     for (const p of panes) {
       const c = p.car;
       txt(p.pos, String(c.pos));
-      let flag=p.el.querySelector('.race-control');if(!flag){flag=document.createElement('div');flag.className='race-control';p.el.append(flag);}flag.textContent=(race.control.flag==='YELLOW'?'YELLOW FLAG · S'+(race.control.sector+1):race.control.flag==='SC'?'SAFETY CAR':race.control.flag==='VSC'?'VIRTUAL SAFETY CAR':c.blueFlag?'BLUE FLAG':'GREEN FLAG')+'  |  LIMITS '+(c.trackWarnings||0)+'  |  +'+(c.penalty||0)+'s';flag.dataset.flag=race.control.flag;
+      let flag=p.el.querySelector('.race-control');if(!flag){flag=document.createElement('div');flag.className='race-control';p.el.append(flag);}flag.textContent=(race.control.flag==='YELLOW'?'YELLOW FLAG · S'+(race.control.sector+1):race.control.flag==='SC'?'SAFETY CAR':race.control.flag==='VSC'?'VIRTUAL SAFETY CAR':race.control.flag==='RESTART'?'SAFETY CAR IN THIS LAP':c.blueFlag?'BLUE FLAG':'GREEN FLAG')+'  |  LIMITS '+(c.trackWarnings||0)+'  |  +'+(c.penalty||0)+'s';flag.dataset.flag=race.control.flag;
       txt(p.el.querySelector('.broadcast-lap'), 'LAP '+clamp((race.cars.find(x=>x.pos===1)||c).lapsDone+1,1,race.cfg.laps)+' / '+race.cfg.laps);
       txt(p.lap, c.pitPhase ? 'PIT · '+(c.pitPhase===2?'SERVICE':'80 km/h') : c.finished ? 'ФИНИШ' : `КРУГ ${clamp(c.lapsDone + 1, 1, race.cfg.laps)} / ${race.cfg.laps}`);
       txt(p.cur, race.phase === 'lights' ? '0.000' : fmtTime(c.finished ? c.lastLap : race.raceTime - c.lapStart));
@@ -2935,6 +2950,8 @@ const App = (() => {
     const r = [-Math.cos(c.h), 0, Math.sin(c.h)];
     return M4.mul(M4.basis(r, V.cross(r, f), f, [c.x, c.y+(c.rideHeight||0.065)-0.065, c.z]),M4.rotZ(c.bodyRoll||0));
   }
+  let safetyMesh;
+  function safetyItems(race){const sc=race.control.safety;if(!sc)return [];if(!safetyMesh){const m=new Mesh();m.box(0,.55,0,1.95,.65,4.6,[.72,.08,.12]);m.box(0,1.03,-.2,1.65,.55,2.25,[.12,.17,.22]);for(const x of [-.95,.95])for(const z of [-1.45,1.45])m.box(x,.34,z,.3,.68,.68,[.05,.05,.05]);m.box(0,1.38,0,1.15,.13,.32,[1,.55,.02]);safetyMesh=m;}const at=race.track.at(mod(sc.total,race.track.L),sc.d);return [{mesh:safetyMesh,model:carMatrix({x:at.x,y:at.y,z:at.z,h:at.h,pitch:at.slope})}];}
   function crewMesh(team){const m=new Mesh(),col=hex(team.c1);m.box(0,.82,0,.38,.55,.25,col);m.box(0,1.22,0,.26,.27,.26,[.12,.12,.14]);for(const x of [-.12,.12])m.box(x,.31,0,.14,.62,.16,col);return m;}
   const crewCache=new Map();
   function crewItems(M,c){if(c.pitPhase!==2)return [];const t=clamp((c.pitDuration||2.5)-(c.pitTimer||0),0,2.5),out=[],mesh=cached(crewCache,c.team.id,()=>crewMesh(c.team));for(const [x,y,z,front] of WHEELS){const side=Math.sign(x),reach=Math.sin(Math.PI*t/2.5);out.push({mesh,model:M4.chain(M,M4.translate(x+side*(.8-.22*reach),0,z),M4.rotY(-side*Math.PI/2),M4.rotX(.18*reach))});out.push({mesh:front?common.wf:common.wr,model:M4.mul(M,M4.translate(x+side*(.65+.25*reach),y,z+.4)),tint:[1,1,1]});}return out;}
@@ -3044,7 +3061,7 @@ const App = (() => {
       const cam = raceCamera(i, c, W / vh, me.M, dt);
       if (!eye) eye = cam.pos;
       const inCockpit = cams[i].mode === 0;
-      const items = lamps.slice();
+      const items = lamps.concat(safetyItems(race));
       const casters = [];
       for (const x of cars) {
         const d = Math.hypot(x.c.x - cam.pos[0], x.c.z - cam.pos[2]);
