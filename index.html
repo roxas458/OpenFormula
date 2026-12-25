@@ -177,6 +177,9 @@ body.touch .speed b{font-size:3em}body.touch .gear{font-size:2.6em}
   .tower{display:none}
 }
 @media (prefers-reduced-motion:reduce){.five i,.radio,.banner,.btn{animation:none;transition:none}}
+
+/* Broadcast timing tower */
+.pane .card.pos{display:none}.pane .broadcast{position:absolute;left:4.5%;top:4%;width:clamp(128px,13vw,205px);height:92%;display:flex;flex-direction:column;background:rgba(15,17,22,.76);color:#fff;font-family:Arial,sans-serif;font-size:clamp(9px,1.65vh,16px);font-variant-numeric:tabular-nums;box-shadow:0 2px 10px #0004}.broadcast-brand{text-align:center;padding:.65em .2em .45em;font-size:1.15em;font-weight:900;font-style:italic;letter-spacing:-.06em}.broadcast-brand span{color:#fff}.broadcast-brand small{display:block;font-size:.45em;font-style:normal;letter-spacing:.13em}.broadcast-lap{text-align:center;padding:.35em;border-top:1px solid #ffffff22;border-bottom:1px solid #ffffff22;font-weight:700}.pane .tower{position:static;display:flex;flex:1;min-height:0;flex-direction:column;width:100%;margin:0;padding:0;font-size:1em}.pane .tower li{position:relative;display:grid;grid-template-columns:1.5em 1.15em 2.4em minmax(0,1fr) .85em;align-items:center;gap:.12em;flex:1;min-height:0;margin:0;padding:0 .2em 0 0;background:transparent;color:#fff;border-bottom:1px solid #ffffff0b;font-weight:700}.pane .tower li:nth-child(even){background:#ffffff08}.pane .tower .rank{width:auto;text-align:center;color:#ddd;align-self:stretch;display:grid;place-items:center;background:#0003}.pane .tower .leader .rank{background:#e10600;color:white}.pane .tower .team-mark{width:auto;height:auto;font-style:normal;text-align:center}.pane .tower b{font-size:.95em;letter-spacing:.02em}.pane .tower em{text-align:right;font-size:.9em;white-space:nowrap;overflow:hidden}.pane .tower .tyre{text-align:center;font-size:.75em}.tyre-S{color:#ff4050}.tyre-M{color:#ffe14a}.tyre-H{color:#eee}.pane .tower li.me{background:#ffffff28;color:#fff;box-shadow:inset 2px 0 var(--team)}.pane .tower li.me .rank{color:white}.pane .tower li.mate{background:#1b806655}.fastest{position:absolute;left:100%;background:#9229c8;color:white;padding:0 .2em}.fastest:empty{display:none}.pane .map{left:auto;right:1em;bottom:1em;width:9em;height:9em}.pane.split .broadcast{font-size:clamp(6px,.78vh,10px);width:clamp(95px,12vw,155px);left:1%}.pane.split .broadcast-brand{padding:.2em}.pane.split .broadcast-lap{padding:.1em}@media(max-width:600px){.pane .broadcast{left:1%;width:110px;font-size:clamp(7px,1.4vh,10px)}.pane .map{display:none}}
 </style>
 </head>
 <body>
@@ -2433,7 +2436,7 @@ const HUD = (() => {
       const p = el('pane' + (locals.length > 1 ? ' split ' + (i ? 'bottom' : 'top') : ''));
       p.style.setProperty('--team', car.team.c1);
       p.innerHTML = `<div class="card pos"><div class="p">P<b></b><small>/22</small></div><div class="lap"></div><div class="who"></div></div>
-<ol class="tower"></ol>
+<div class="broadcast"><div class="broadcast-brand">OPEN<span>FORMULA</span><small>WORLD RACING</small></div><div class="broadcast-lap"></div><ol class="tower"></ol></div>
 <div class="card times"><div class="cur">0.000</div><div class="row"><span>прошлый</span><b class="last">—</b></div><div class="row"><span>лучший</span><b class="best">—</b></div></div>
 <div class="card drive"><div class="speed"><b>0</b><span>км/ч</span></div><div class="gear">N</div>
 <div class="bars"><label>ERS</label><i class="ers"><u></u></i><label>OVERTAKE</label><i class="otb"><u></u></i></div>
@@ -2458,21 +2461,19 @@ const HUD = (() => {
   }
 
   function tower(p, race) {
-    const me = p.car, list = race.cars, n = list.length;
-    const show = new Set([1, 2, 3]);
-    let from = clamp(me.pos - 2, 1, n - 4);
-    for (let k = from; k < from + 5; k++) show.add(k);
-    for (const h of race.humans) show.add(h.pos);
-    p.tower.textContent = '';
-    for (const pos of Array.from(show).sort((a, b) => a - b)) {
-      const c = list[pos - 1]; if (!c) continue;
-      const li = document.createElement('li');
-      li.className = c === me ? 'me' : c.player >= 0 ? 'mate' : '';
-      let gap = '';
-      if (c !== me && race.phase !== 'lights') { const g = c.pos < me.pos ? race.gap(c, me) : race.gap(me, c); gap = (c.pos < me.pos ? '-' : '+') + Math.abs(g).toFixed(1); }
-      li.innerHTML = `<span>${pos}</span><i style="background:${c.team.c1}"></i><b>${c.driver.id}</b><em>${gap}</em>`;
-      p.tower.appendChild(li);
+    const list=race.cars.slice().sort((a,b)=>a.pos-b.pos), leader=list[0];
+    const colors={mer:'#27f4d2',fer:'#e8002d',rbr:'#3671c6',mcl:'#ff8000',wil:'#64c4ff',ast:'#229971',alp:'#0093cc',has:'#b6babd',aud:'#e52b36'};
+    const rows=document.createDocumentFragment();
+    for(const c of list){
+      const li=document.createElement('li');
+      li.className=(c===p.car?'me ':c.player>=0?'mate ':'')+(c===leader?'leader':'');
+      const laps=Math.floor(Math.max(0,leader.total-c.total)/race.track.L);
+      const gap=c===leader?'Leader':race.phase==='lights'?'—':laps>0?'+'+laps+' Lap'+(laps>1?'s':''):'+'+Math.max(0,c.finished&&leader.finished?c.finishTime-leader.finishTime:race.gap(leader,c)).toFixed(1);
+      const tyre=['S','M','H'][c.compound]||'M';
+      li.innerHTML='<span class="rank">'+c.pos+'</span><i class="team-mark" style="color:'+(colors[c.team.id]||c.team.c1)+'">◆</i><b>'+c.driver.id+'</b><em>'+gap+'</em><strong class="tyre tyre-'+tyre+'">'+tyre+'</strong><small class="fastest">'+(race.fastest?.id===c.id?'◷':'')+'</small>';
+      rows.appendChild(li);
     }
+    p.tower.replaceChildren(rows);
   }
 
   function update(race, dt) {
@@ -2480,6 +2481,7 @@ const HUD = (() => {
     for (const p of panes) {
       const c = p.car;
       txt(p.pos, String(c.pos));
+      txt(p.el.querySelector('.broadcast-lap'), 'LAP '+clamp((race.cars.find(x=>x.pos===1)||c).lapsDone+1,1,race.cfg.laps)+' / '+race.cfg.laps);
       txt(p.lap, c.finished ? 'ФИНИШ' : `КРУГ ${clamp(c.lapsDone + 1, 1, race.cfg.laps)} / ${race.cfg.laps}`);
       txt(p.cur, race.phase === 'lights' ? '0.000' : fmtTime(c.finished ? c.lastLap : race.raceTime - c.lapStart));
       txt(p.last, c.lastLap ? fmtTime(c.lastLap) : '—');
