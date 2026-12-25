@@ -1958,9 +1958,12 @@ class Race {
 
     /* продольная динамика */
     const v = c.v, av = Math.abs(v);
-    const aEng = (c.fuel>0?throttle:0) * Math.min((14 + 0.0015 * v * v) * gripScale*(c.surface==='grass'?0.48:c.surface==='gravel'?0.35:1)*(c.kerbOn?0.85:1), power / Math.max(av, 8));
+    const offroad=c.surface==='grass'||c.surface==='gravel';
+    const recovery=offroad?Math.max(0,1-av/12):0;
+    const traction=(14+0.0015*v*v)*gripScale*(c.surface==='grass'?.72:c.surface==='gravel'?.62:1)*(c.kerbOn?.85:1);
+    const aEng=(c.fuel>0?throttle:0)*Math.min(Math.max(traction,recovery*2.8),power/Math.max(av,8));
     let drag = aeroDrag(v,c.sm,slipstream)*(0.88+0.06*((c.setup?.frontWing??1)+(c.setup?.rearWing??1)));
-    if (c.surface === 'gravel') drag += 8 + 0.13 * av; else if (c.surface === 'grass') drag += 3 + 0.05 * av;
+    if (c.surface === 'gravel') drag += .65 + .13 * av; else if (c.surface === 'grass') drag += .4 + .07 * av;
     const slope = at.slope * Math.cos(angDiff(c.h, at.h));
     let nv = v + (aEng - 9.81 * slope * 0.6) * dt;
     const brakeDemand=brake*brakeDecel(av)*gripScale*(1-0.035*Math.abs((c.setup?.bias??1)-1));
