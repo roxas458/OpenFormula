@@ -1729,7 +1729,7 @@ class Race {
         grid: k + 1, pos: k + 1, total: s, s: mod(s, track.L), d, i: at.i, x: at.x, y: at.y, z: at.z, h: at.h, v: 0,
         lapsDone: 0, lapStart: 0, lastLap: 0, best: 0, finished: false, finishTime: 0, marks: {}, lastMark: -999,
         ers: 1, otAllow: 0, boost: false, ot: false, sm: false, gear: 0, rpm: 4000, steer: 0, throttle: 0, brake: 0,
-        damage: 0, wear: 0, slip: 0, surface: 'road', kerbOn: false, shake: 0, spin: 0, pitch: 0, roll: 0, launch: 0,
+        damage: 0, wear: 0, tyreTemp: 75, brakeTemp: 250, compound: 1, engineDamage: 0, wingDamage: 0, suspensionDamage: 0, loadTransfer: 0, slip: 0, surface: 'road', kerbOn: false, shake: 0, spin: 0, pitch: 0, roll: 0, launch: 0,
       });
     });
     this.cars = cars;
@@ -1756,7 +1756,7 @@ class Race {
       else if (c.remote || guest) this.stepGhost(c, dt);
       else this.stepAI(c, dt);
     }
-    if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) c.wear = clamp(c.wear + Math.abs(c.v) * dt / 25000, 0, 1); }
+    if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) { const speed=Math.abs(c.v); const heat=(c.slip||0)*18+speed*0.12; c.tyreTemp=clamp(c.tyreTemp+(heat-(c.tyreTemp-25)*0.12)*dt,25,150); c.brakeTemp=clamp(c.brakeTemp+((c.brake||0)*speed*5-(c.brakeTemp-25)*(0.08+speed*0.001))*dt,25,1100); c.wear=clamp(c.wear+speed*dt/25000*[1.35,1,0.72][c.compound]*(1+Math.max(0,c.tyreTemp-100)/50+(c.slip||0)),0,1); c.engineDamage=Math.max(c.engineDamage,c.damage*0.65); c.wingDamage=Math.max(c.wingDamage,c.damage); c.suspensionDamage=Math.max(c.suspensionDamage,c.damage*0.8); } }
     for (const c of this.cars) this.progress(c);
     this.order();
     if (!guest) this.checkEnd();
@@ -1775,13 +1775,13 @@ class Race {
       return;
     }
     if (c.finished) { throttle = 0; brake = c.v > 25 ? 0.25 : 0; inp = {}; }
-    const gripScale = (this.wet ? 0.8 : 1) * (1 - (1 - c.team.pace) * 0.5) * (1 - 0.18 * c.wear) * (1 - 0.12 * c.damage);
+    const gripScale = (this.wet ? 0.8 : 1) * (1 - (1 - c.team.pace) * 0.5) * (1 - 0.18 * c.wear) * (1 - 0.12 * c.damage) * [1.05,1,0.96][c.compound] * clamp(1-Math.abs(c.tyreTemp-90)*0.003,0.75,1) * (1-0.15*c.suspensionDamage);
 
     /* помощь: наведение на траекторию и торможение */
     const look = 9 + Math.abs(c.v) * 0.34;
     const tp = T.at(c.s + look, T.lineAt(c.s + look));
     const err = angDiff(Math.atan2(tp.x - c.x, tp.z - c.z), c.h);
-    const latMax = (22 + 0.0045 * c.v * c.v) * gripScale * (c.surface === 'grass' ? 0.5 : c.surface === 'gravel' ? 0.4 : 1);
+    const latMax = (22 + 0.0045 * c.v * c.v * (1-0.45*c.wingDamage) * (c.sm?0.82:1)) * gripScale * (c.surface === 'grass' ? 0.5 : c.surface === 'gravel' ? 0.4 : 1);
     const kmax = Math.min(0.11, (latMax * 1.1) / Math.max(c.v * c.v, 1));
     const autoSteer = clamp((-2 * Math.sin(err)) / look / kmax, -1, 1);
     if (inp.autopilot) { steerIn = autoSteer; throttle = 1; brake = 0; }
@@ -1803,7 +1803,7 @@ class Race {
     else { if (inp.smToggle && inZone) c.sm = !c.sm; if (!inZone || brake) c.sm = false; }
     c.boost = !!inp.boost && c.ers > 0.01 && throttle > 0.2;
     c.ot = !!inp.overtake && c.otAllow > 0 && throttle > 0.2 && c.v > 30;
-    let power = 880 * c.power * (1 - 0.22 * c.damage);
+    let power = 880 * c.power * (1 - 0.30 * c.engineDamage);
     if (c.boost) { power += 170; c.ers = Math.max(0, c.ers - 0.085 * dt); }
     if (c.ot) { power += 140; c.otAllow = Math.max(0, c.otAllow - 0.13 * dt); }
     if (c.ers <= 0.01) power -= 90;
@@ -1827,7 +1827,7 @@ class Race {
     if (c.surface === 'gravel') drag += 8 + 0.13 * av; else if (c.surface === 'grass') drag += 3 + 0.05 * av;
     const slope = at.slope * Math.cos(angDiff(c.h, at.h));
     let nv = v + (aEng - 9.81 * slope * 0.6) * dt;
-    const resist = (brake * brakeDecel(av) * gripScale + (av > 0.3 || !throttle ? drag : 0)) * dt;
+    const resist = (brake * brakeDecel(av) * gripScale * clamp(1-Math.max(0,c.brakeTemp-750)/900,0.65,1) + (av > 0.3 || !throttle ? drag : 0)) * dt;
     nv = nv > 0 ? Math.max(0, nv - resist) : Math.min(0, nv + resist);
     if (brake > 0.5 && !throttle && v <= 0.6 && !c.finished) nv = Math.max(-9, v - 6 * dt);
     c.v = nv;
@@ -1835,7 +1835,8 @@ class Race {
     /* поворот */
     const rate = inp.analog ? 11 : steerIn === 0 || Math.sign(steerIn) !== Math.sign(c.steer) ? 8 : 4.2;
     c.steer += clamp(steerIn - c.steer, -rate * dt, rate * dt);
-    let k = c.steer * kmax;
+    c.loadTransfer=lerp(c.loadTransfer,clamp((c.v-v)/Math.max(dt,0.001)/9.81,-4,4),1-Math.exp(-dt*8));
+    let k = c.steer * kmax * clamp(1-0.035*Math.abs(c.loadTransfer),0.8,1);
     const demand = c.v * c.v * Math.abs(k);
     let slip = 0;
     if (demand > latMax) { const over = demand / latMax - 1; k *= latMax / demand; c.v -= Math.sign(c.v) * over * 13 * dt; slip = over * 7; }
@@ -1915,7 +1916,7 @@ class Race {
     if (c.reaction > 0) { c.reaction -= dt; return; }
     const s = c.s;
     const wetK = this.wet ? 0.885 : 1;
-    let pace = c.pace * wetK;
+    let pace = c.pace * wetK * (1-0.12*c.wear) * (1-0.18*c.damage);
     /* мягкая «резинка», чтобы гонка оставалась плотной */
     if (this.humans.length && this.diff.id !== 'legend') {
       const lead = Math.max(...this.humans.map((h) => h.total));
@@ -2096,7 +2097,7 @@ class Race {
   snapshot() {
     const r = (x, k = 10) => Math.round(x * k) / k;
     const c = {};
-    for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000)];
+    for (const car of this.cars) c[car.id] = [r(car.total), r(car.d, 100), r(car.v), car.lapsDone, car.finished ? r(car.finishTime, 1000) : 0, r(car.best, 1000), r(car.damage,1000), r(car.wear,1000),r(car.tyreTemp),r(car.brakeTemp),car.compound,r(car.engineDamage,1000),r(car.wingDamage,1000),r(car.suspensionDamage,1000)];
     const h = this.humans.find((x) => x.local);
     const remote = this.humans.find(x=>x.remote);
     return { correction: remote ? this.playerState(remote) : null, p: this.phase, l: this.lit, rt: r(this.raceTime, 100), c, me: h ? this.playerState(h) : null };
@@ -2122,6 +2123,7 @@ class Race {
       if (!Array.isArray(a) || a.length < 6 || !a.slice(0,6).every(Number.isFinite)) continue;
       if (Number.isFinite(a[6])) c.damage = clamp(a[6],0,1);
       if (Number.isFinite(a[7])) c.wear = clamp(a[7],0,1);
+      if(a.length===14){c.tyreTemp=clamp(a[8],25,150);c.brakeTemp=clamp(a[9],25,1100);c.compound=clamp(Math.round(a[10]),0,2);c.engineDamage=clamp(a[11],0,1);c.wingDamage=clamp(a[12],0,1);c.suspensionDamage=clamp(a[13],0,1);}
       if (a[4] && !c.finished) { c.finished = true; c.finishTime = a[4]; if (!this.leaderDone) this.leaderDone = a[4]; if (c.local) this.emit('finish', c); }
       if (c.local) continue;
       c.best = a[5]; c.lapsDone = Math.max(c.lapsDone, a[3]);
@@ -3245,7 +3247,7 @@ const App = (() => {
       if (st && st.n === s.n && st.k !== s.lastK && st.c && typeof st.c === 'object') {
         s.lastK = st.k;
         const c = {};
-        for (const d of ALL_DRIVERS) { const a = st.c[d.id]; if (Array.isArray(a) && (a.length === 6 || a.length === 8) && a.every(Number.isFinite)) c[d.id] = a; }
+        for (const d of ALL_DRIVERS) { const a = st.c[d.id]; if (Array.isArray(a) && (a.length === 6 || a.length === 8 || a.length === 14) && a.every(Number.isFinite)) c[d.id] = a; }
         const me = st.me && ['total', 'd', 'v', 'x', 'z', 'h', 'steer'].every((k) => Number.isFinite(st.me[k])) ? { ...st.me, best: num(st.me.best) } : null;
         race.applyHost({ correction: st.correction, p: st.p === 'lights' ? 'lights' : 'race', l: num(st.l), rt: num(st.rt), c, me });
       }
