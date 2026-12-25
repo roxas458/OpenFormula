@@ -536,6 +536,7 @@ function buildTrack(def) {
   const kerb = new Uint8Array(N);
   for (let i = 0; i < N; i++) kerb[i] = Math.abs(windowMaxK(i, 6)) > 1 / 190 ? 1 : 0;
   track.kerb = kerb;
+  track.bank=f();track.bump=f();track.kerbType=new Uint8Array(N);for(let i=0;i<N;i++){const k=windowMaxK(i,6);track.bank[i]=clamp(k*2,-0.07,0.07);track.bump[i]=0.002*Math.sin(i*1.73)+0.001*Math.sin(i*0.37);track.kerbType[i]=kerb[i]?(Math.abs(k)>0.018?2:1):0;}
   const zones = [];
   let run = 0;
   for (let i = 0; i < 2 * N; i++) {
@@ -1709,6 +1710,7 @@ class Race {
     this.phase = 'lights'; this.lt = 0; this.lit = 0; this.hold = 0.5 + this.R() * 1.8;
     this.time = 0; this.raceTime = 0; this.events = []; this.fastest = null; this.sectorBest=[0,0,0]; this.leaderDone = 0; this.results = null;
     this.wet = !!track.def.wet;
+    this.rubber=new Float32Array(track.N);
     const diff = DIFFS.find((d) => d.id === cfg.diff) || DIFFS[1];
     this.diff = diff;
     const cars = [];
@@ -1762,10 +1764,15 @@ class Race {
       else if (c.remote || guest) this.stepGhost(c, dt);
       else this.stepAI(c, dt);
     }
-    if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) this.updateWheels(c,dt); }
+    if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) {this.updateWheels(c,dt);if(!this.cfg.players.some(p=>p.remote)&&c.surface==='road'&&c.v>10&&Math.abs(c.d-this.track.lineAt(c.s))<2){const i=Math.floor(mod(c.s,this.track.L)/this.track.ds)%this.track.N;this.rubber[i]=Math.min(1,this.rubber[i]+dt*0.025);}} }
     for (const c of this.cars) {if(this.phase==='race'&&!c.finished&&(!guest||c.local))this.measure(c,dt);this.progress(c);}
     this.order();
     if (!guest) this.checkEnd();
+  }
+  surfaceGrip(c) {
+    const T=this.track,i=Math.floor(mod(c.s,T.L)/T.ds)%T.N,off=Math.abs(c.d-T.lineAt(c.s)),rubber=this.rubber[i]||0;
+    const line=Math.exp(-off*off/4),wet=this.wet;
+    return (wet?0.76:1)*(1+(wet?-0.06:0.07)*rubber*line)*(1-(wet?0.035:0.06)*(1-line));
   }
   aeroState(c) {
     const v=Math.abs(c.v), h=c.rideHeight??0.065;
@@ -1785,7 +1792,7 @@ class Race {
     const speed=Math.abs(c.v), long=clamp(c.longG||0,-4,4), lat=clamp(c.latG||0,-5,5);
     for(let i=0;i<4;i++){const w=c.wheels[i], front=i<2, left=i%2===0;
       w.load=clamp(1+(front?-long:long)*0.12+(left?lat:-lat)*0.09+ (front?aero.front:aero.rear)/(800*9.81/2),0.2,4);
-      const target=clamp((w.load-1)*0.018+(c.kerbOn?0.008+0.006*Math.sin(c.total*12+i):0),-0.025,0.045);
+      const target=clamp((w.load-1)*0.018+(c.kerbOn?0.008+0.006*Math.sin(c.total*12+i)*(this.track?.kerbType?.[Math.floor(mod(c.s,this.track.L)/this.track.ds)]===2?1.6:1):0)+(this.track?.bump?.[Math.floor(mod(c.s,this.track.L)/this.track.ds)]||0),-0.025,0.045);
       const steps=Math.max(1,Math.ceil(dt/0.008)), h=dt/steps;
       for(let j=0;j<steps;j++){w.velocity+=(180*(target-w.travel)-22*w.velocity)*h;w.travel=clamp(w.travel+w.velocity*h,-0.035,0.05);}
       const slip=clamp((c.slip||0)+(front?(c.brake||0)*Math.max(0,0.7-w.load): (c.throttle||0)*Math.max(0,0.8-w.load)),0,1.5);
@@ -1812,14 +1819,14 @@ class Race {
       return;
     }
     if (c.finished) { throttle = 0; brake = c.v > 25 ? 0.25 : 0; inp = {}; }
-    const gripScale = (this.wet ? 0.8 : 1) * (1 - (1 - c.team.pace) * 0.5) * (1 - 0.18 * c.wear) * (1 - 0.12 * c.damage) * [1.05,1,0.96][c.compound] * clamp(1-Math.abs(c.tyreTemp-90)*0.003,0.75,1) * (1-0.15*c.suspensionDamage)*this.tyreCapacity(c);
+    const gripScale = this.surfaceGrip(c) * (1 - (1 - c.team.pace) * 0.5) * (1 - 0.18 * c.wear) * (1 - 0.12 * c.damage) * [1.05,1,0.96][c.compound] * clamp(1-Math.abs(c.tyreTemp-90)*0.003,0.75,1) * (1-0.15*c.suspensionDamage)*this.tyreCapacity(c);
 
     /* помощь: наведение на траекторию и торможение */
     const look = 9 + Math.abs(c.v) * 0.34;
     const tp = T.at(c.s + look, T.lineAt(c.s + look));
     const err = angDiff(Math.atan2(tp.x - c.x, tp.z - c.z), c.h);
     const aero=this.aeroState(c);c.aero=aero;
-    const latMax = (22 + 1.65*(aero.front+aero.rear)/(800+c.fuel)) * gripScale * (c.surface === 'grass' ? 0.5 : c.surface === 'gravel' ? 0.4 : 1);
+    const latMax = (22 + 1.65*(aero.front+aero.rear)/(800+c.fuel)+9.81*Math.abs(T.bank[Math.floor(mod(c.s,T.L)/T.ds)%T.N]||0)) * gripScale * (c.surface === 'grass' ? 0.5 : c.surface === 'gravel' ? 0.4 : 1);
     const kmax = Math.min(0.11, (latMax * 1.1) / Math.max(c.v * c.v, 1));
     const autoSteer = clamp((-2 * Math.sin(err)) / look / kmax, -1, 1);
     if (inp.autopilot) { steerIn = autoSteer; throttle = 1; brake = 0; }
