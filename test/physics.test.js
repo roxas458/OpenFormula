@@ -10,3 +10,7 @@ function car(){return {v:65,longG:-2,latG:2,wheels:Array.from({length:4},()=>({l
 test('wheel load transfer, fuel and finite suspension',()=>{const c=car();const initial=model.tyreCapacity(c);for(let i=0;i<120;i++)model.updateWheels(c,1/60);assert.ok(c.wheels[0].load>c.wheels[2].load);assert.ok(c.fuel<12);assert.ok(c.wheels.every(w=>Number.isFinite(w.travel)&&w.wear>0));assert.ok(model.tyreCapacity(c)<initial);});
 
 test('aero grows with speed and wake reduces front load',()=>{const c={v:40,total:0,d:0,rideHeight:0.045};const low=model.aeroState(c);c.v=80;const high=model.aeroState(c);assert.ok(high.front>low.front*3.9);model.cars=[c,{total:10,d:0}];assert.ok(model.aeroState(c).front<high.front);model.cars=[];c.rideHeight=0.01;assert.ok(model.aeroState(c).front<high.front);});
+
+const powerSource=html.slice(html.indexOf('  powertrain(c,'),html.indexOf('  gearbox(c,'));
+const hybrid=vm.runInNewContext('({'+powerSource+'})',{clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),lerp:(a,b,t)=>a+(b-a)*t});
+test('hybrid deployment and regeneration conserve bounded battery state',()=>{const c={v:70,rpm:10000,turbo:0,engineTemp:90,engineDamage:0,ers:0.5,energyMode:2,fuel:20,power:1,shiftTimer:0,boost:true};const p=hybrid.powertrain(c,1,0,1);assert.ok(p>0&&c.ers<0.5&&c.electricKW<=350);const before=c.ers;hybrid.powertrain(c,0,1,1);assert.ok(c.ers>before&&c.ers<=1);c.fuel=0;assert.equal(hybrid.powertrain(c,1,0,1),0);});
