@@ -305,7 +305,7 @@ const M4 = {
    Цвета — только командные оттенки; схема раскраски у всех машин своя, без логотипов. */
 const ENGINEER_NAMES={ANT:'Peter Bonnington',RUS:'Marcus Dudley',LEC:'Bryan Bozzi',HAM:'Riccardo Adami',VER:'Gianpiero Lambiase',NOR:'Will Joseph',PIA:'Tom Stallard'};
 const engineerName=id=>ENGINEER_NAMES[id]||'Гоночный инженер';
-function engineerAdvice(c,w){
+function engineerAdvice(c,w,race){
  if(c.finished||c.pitPhase||c.pitRequest)return null;
  if(c.wheels?.some(x=>x.puncture))return ['puncture','Прокол. Возвращайся в боксы.'];
  if(c.wingDamage>.45)return ['wing','Повреждено переднее крыло. Рекомендуем пит-стоп.'];
@@ -314,6 +314,9 @@ function engineerAdvice(c,w){
  if(w.meanWater<.08&&c.compound>=3)return ['dry','Трасса подсыхает. Рассмотри переход на слики.'];
  if(c.tyreWear>.55)return ['wear','Шины изношены. Готовим новый комплект.'];
  if(c.engineTemp>120)return ['heat','Температура двигателя высокая. Снизь нагрузку.'];
+ if(c.fuel<2&&race&&c.lapsDone<race.cfg.laps)return ['fuel','Критически мало топлива. Экономь топливо.'];
+ if(c.ers<.12)return ['ers','Низкий заряд ERS. Сохраняй энергию.'];
+ if(c.ers>.85&&c.otAllow>0&&c.slipstream)return ['attack','Заряд ERS высокий. Можно готовить обгон.'];
  return null;
 }
 const TEAMS = [
@@ -2881,6 +2884,13 @@ PER:['Мастер работы с шинами','Победитель Гран-
     })();statsCache.set(id,task);try{return await task;}catch(e){statsCache.delete(id);throw e;}
   }
   const teamProfiles={"ANT":["Toto Wolff","James Allison","Brackley, Великобритания","Mercedes вернулась как заводская команда в 2010 году."],"LEC":["Fred Vasseur","Loïc Serra / Enrico Gualtieri","Maranello, Италия","Ferrari выступает в чемпионате с 1950 года."],"VER":["Laurent Mekies","Pierre Waché","Milton Keynes, Великобритания","Red Bull дебютировала в 2005 году."],"NOR":["Andrea Stella","Peter Prodromou / Neil Houldey","Woking, Великобритания","McLaren дебютировала в 1966 году."],"LAW":["Alan Permane","Dan Fallows","Faenza, Италия","Команда выросла из Minardi и Toro Rosso."],"GAS":["Steve Nielsen (управляющий директор)","David Sanchez","Enstone, Великобритания","Alpine выступает под нынешним названием с 2021 года."],"BEA":["Ayao Komatsu","Andrea de Zordo","Kannapolis, США / Banbury, Великобритания","Haas дебютировала в 2016 году."],"BOR":["Mattia Binotto","James Key","Hinwil, Швейцария","Audi дебютировала как заводская команда в 2026 году на базе Sauber."],"SAI":["James Vowles","Pat Fry (CTO)","Grove, Великобритания","Williams начала выступления в 1977 году."],"ALO":["Adrian Newey","Enrico Cardile","Silverstone, Великобритания","Современная Aston Martin выступает с 2021 года."],"BOT":["Marcin Budkowski","Nick Chester (CTO)","Silverstone, Великобритания / США","Cadillac дебютировала в 2026 году."]};
+  const constructorIds={ANT:'mercedes',LEC:'ferrari',VER:'red_bull',NOR:'mclaren',LAW:'rb',GAS:'alpine',BEA:'haas',BOR:'audi',SAI:'williams',ALO:'aston_martin',BOT:'cadillac'};
+  const teamStatsCache=new Map();
+  async function teamStats(id){
+    if(teamStatsCache.has(id))return teamStatsCache.get(id);
+    const task=(async()=>{const base='https://api.jolpi.ca/ergast/f1/constructors/'+id+'/';async function pages(path,key){let rows=[],offset=0,total;do{const res=await fetch(base+path+'?limit=100&offset='+offset,{signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error('HTTP '+res.status);const data=(await res.json()).MRData;total=Number(data.total);const batch=data.RaceTable?.[key]||data.StandingsTable?.[key]||[];rows.push(...batch);offset+=Number(data.limit)||100;if(!batch.length)break;}while(offset<total);return rows;}
+    const [races,standings]=await Promise.all([pages('results/','Races'),pages('constructorstandings/','StandingsLists')]);const results=races.flatMap(x=>x.Results||[]);return [races.length,results.filter(x=>x.position==='1').length,results.filter(x=>Number(x.position)<=3).length,standings.filter(x=>x.ConstructorStandings?.[0]?.position==='1').length,standings.reduce((n,x)=>n+Number(x.ConstructorStandings?.[0]?.points||0),0)];})();teamStatsCache.set(id,task);try{return await task;}catch(e){teamStatsCache.delete(id);throw e;}
+  }
   function drivers(m) {
     const t=TEAMS.find(t=>t.drivers.some(d=>d.id===m.sel))||TEAMS[0],d=t.drivers.find(d=>d.id===m.sel)||t.drivers[0],mate=t.drivers.find(x=>x!==d),profile=driverProfiles[d.id];
     const staff=t.drivers.map(p=>teamProfiles[p.id]).find(Boolean);
@@ -2897,8 +2907,9 @@ PER:['Мастер работы с шинами','Победитель Гран-
             h('div',{class:'dp-panel'},h('h3',{},profile[0]),h('p',{},profile[1]),meter('Мастерство ИИ',Math.round(d.skill*100)),meter('Темп команды',Math.round(t.pace*100)),h('div',{class:'dp-facts'},h('div',{},h('small',{},'БОЛИД'),h('b',{},t.car)),h('div',{},h('small',{},'ДВИГАТЕЛЬ'),h('b',{},t.engine)))),
             h('div',{class:'dp-panel',hidden:true},h('div',{class:'dp-label'},'СТАТИСТИКА КАРЬЕРЫ'),h('div',{class:'dp-stats','data-driver':d.id},'Загрузка статистики…'),h('div',{class:'dp-label'},'ДЕБЮТ: '+debutYears[d.id]),h('p',{class:'dp-history'},careerData[d.id][1])),
             h('div',{class:'dp-panel',hidden:true},h('div',{class:'dp-compare'},...[['Пилот',d.name,mate.name],['Мастерство ИИ',Math.round(d.skill*100),Math.round(mate.skill*100)],['Дебют',debutYears[d.id],debutYears[mate.id]],['Возраст',ageAtSeasonEnd(careerData[d.id][0]),ageAtSeasonEnd(careerData[mate.id][0])]].map(row=>h('div',{class:'dp-compare-row'},h('small',{},row[0]),h('b',{},String(row[1])),h('b',{},String(row[2]))))),h('button',{class:'dp-mate',type:'button',on:()=>m.pick(mate.id)},'#'+mate.num+' · '+mate.name)),
-            h('div',{class:'dp-panel',hidden:true},h('h3',{},t.name),h('p',{},staff?.[3]||''),h('div',{class:'dp-facts'},...[['РУКОВОДСТВО',staff?.[0]],['ТЕХНИЧЕСКОЕ РУКОВОДСТВО',staff?.[1]],['БАЗА',staff?.[2]],['БОЛИД',t.car],['ДВИГАТЕЛЬ',t.engine],['ПИЛОТЫ',t.drivers.map(p=>p.name).join(' / ')],['ИНЖЕНЕР ПИЛОТА',engineerName(d.id)],['ИНЖЕНЕР НАПАРНИКА',engineerName(mate.id)]].map(([label,value])=>h('div',{},h('small',{},label),h('b',{},value||'—')))),h('small',{class:'dp-source'},'Состав сезона 2026 · справочные данные'))))),
+            h('div',{class:'dp-panel',hidden:true},h('h3',{},t.name),h('p',{},staff?.[3]||''),h('div',{class:'dp-facts'},...[['РУКОВОДСТВО',staff?.[0]],['ТЕХНИЧЕСКОЕ РУКОВОДСТВО',staff?.[1]],['БАЗА',staff?.[2]],['БОЛИД',t.car],['ДВИГАТЕЛЬ',t.engine],['ПИЛОТЫ',t.drivers.map(p=>p.name).join(' / ')],['ИНЖЕНЕР ПИЛОТА',engineerName(d.id)],['ИНЖЕНЕР НАПАРНИКА',engineerName(mate.id)]].map(([label,value])=>h('div',{},h('small',{},label),h('b',{},value||'—')))),h('div',{class:'dp-label'},'СТАТИСТИКА КОНСТРУКТОРА'),h('div',{class:'dp-stats dp-team-stats'},'Загрузка при открытии вкладки…'),h('small',{class:'dp-source'},'Состав сезона 2026 · справочные данные'))))),
       h('footer',{},btn('Дальше →',m.next,'primary',{id:'next'})));
+    const teamTab=document.querySelector('.dp-tabs [data-tab="3"]');teamTab?.addEventListener('click',()=>{const box=document.querySelector('.dp-team-stats');const id=t.drivers.map(p=>constructorIds[p.id]).find(Boolean);if(!box||!id)return;teamStats(id).then(values=>{if(box.isConnected)box.replaceChildren(...['Гран-при','Победы','Подиумы','Кубки конструкторов','Очки'].map((label,i)=>h('div',{},h('small',{},label),h('b',{},String(values[i])))),h('small',{class:'dp-source'},'Jolpica F1 · текущий идентификатор конструктора, без объединения прежних названий'));}).catch(()=>{if(box.isConnected)box.textContent='Статистика недоступна. Повторите попытку.';});});
     const statsBox=document.querySelector('.dp-stats');if(statsBox)careerStats(d.id).then(values=>{if(!statsBox.isConnected)return;statsBox.replaceChildren(...['Гран-при','Победы','Подиумы','Старты с поула','Быстрые круги*','Очки','Титулы'].map((label,i)=>h('div',{},h('small',{},label),h('b',{},String(values[i])))),h('small',{class:'dp-source'},'Источник: Jolpica F1 · *по доступным данным'));}).catch(()=>{if(statsBox.isConnected)statsBox.textContent='Статистика временно недоступна. Выберите пилота повторно.';});
     const buttons=Array.from(document.querySelectorAll('.screen.drivers .drv'));buttons.forEach((el,i)=>el.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();buttons[(i+(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)+buttons.length)%buttons.length].focus();}}));
   }
@@ -3264,7 +3275,7 @@ const App = (() => {
   }
 
   const paneOf = (car) => locals.indexOf(car);
-  const say = (car, text, sec) => { const i = paneOf(car); if (i >= 0) HUD.radio(i, 'Инженер: ' + text, sec); };
+  const say = (car, text, sec) => { const i = paneOf(car); if(i<0)return; HUD.radio(i,text,sec); if(i===0&&typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance!=='undefined'&&!speechSynthesis.speaking&&!speechSynthesis.pending){const u=new SpeechSynthesisUtterance(text);u.lang='ru-RU';u.rate=1.08;speechSynthesis.speak(u);} };
   function handleEvents() {
     for (const e of race.events) {
       const c = e.car, mine = c && paneOf(c) >= 0;
@@ -3323,7 +3334,7 @@ const App = (() => {
         acc -= STEP;
         locals.forEach((c, i) => { const r = inputs[c.player]; r.smToggle = false; r.reset = false; session.latch[i] = {}; });
       }
-      for(const c of locals){if(race.phase!=='race')continue;const advice=engineerAdvice(c,race.weather);if(!advice){c.engineerLast=null;continue;}if(race.raceTime>=(c.engineerNext||0)&&c.engineerLast!==advice[0]){c.engineerLast=advice[0];c.engineerNext=race.raceTime+15;say(c,advice[1]);}}
+      for(const c of locals){if(race.phase!=='race')continue;const advice=engineerAdvice(c,race.weather,race);if(!advice){c.engineerLast=null;continue;}if(race.raceTime>=(c.engineerNext||0)&&c.engineerLast!==advice[0]){c.engineerLast=advice[0];c.engineerNext=race.raceTime+15;say(c,advice[1]);}}
       teamTalk(dt);
     }
     handleEvents();
