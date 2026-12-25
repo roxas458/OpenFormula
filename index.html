@@ -1704,7 +1704,7 @@ class Race {
     this.track = track; this.cfg = cfg;
     this.R = rng(cfg.seed || 1);
     this.phase = 'lights'; this.lt = 0; this.lit = 0; this.hold = 0.5 + this.R() * 1.8;
-    this.time = 0; this.raceTime = 0; this.events = []; this.fastest = null; this.leaderDone = 0; this.results = null;
+    this.time = 0; this.raceTime = 0; this.events = []; this.fastest = null; this.sectorBest=[0,0,0]; this.leaderDone = 0; this.results = null;
     this.wet = !!track.def.wet;
     const diff = DIFFS.find((d) => d.id === cfg.diff) || DIFFS[1];
     this.diff = diff;
@@ -1730,7 +1730,7 @@ class Race {
       const s = -(12 + k * 8), d = k % 2 ? 3.2 : -3.2, at = track.at(s, d);
       Object.assign(c, {
         grid: k + 1, pos: k + 1, total: s, s: mod(s, track.L), d, i: at.i, x: at.x, y: at.y, z: at.z, h: at.h, v: 0,
-        lapsDone: 0, lapStart: 0, lastLap: 0, best: 0, finished: false, finishTime: 0, marks: {}, lastMark: -999,
+        telemetry:null, lapsDone: 0, lapStart: 0, lastLap: 0, best: 0, finished: false, finishTime: 0, marks: {}, lastMark: -999,
         ers: 1, turbo:0, engineTemp:90, electricKW:0, iceKW:0, shiftTimer:0, energyMode:1, otAllow: 0, boost: false, ot: false, sm: false, gear: 0, rpm: 4000, steer: 0, throttle: 0, brake: 0,
         damage: 0, wear: 0, tyreTemp: 75, brakeTemp: 250, compound: Number.isInteger(cfg.compound)&&cfg.compound>=0&&cfg.compound<=2?cfg.compound:1, fuel: Math.min(110,Math.max(8,cfg.laps*2.2+4)), bodyRoll:0, bodyPitch:0, yawRate:0, lateralSlip:0, locked:0, engineDamage: 0, wingDamage: 0, suspensionDamage: 0, loadTransfer: 0, wheels: Array.from({length:4},()=>({travel:0,velocity:0,temp:75,wear:0,load:1,grip:1,slipRatio:0,slipAngle:0,discTemp:250})), rideHeight:0.065, slip: 0, surface: 'road', kerbOn: false, shake: 0, spin: 0, pitch: 0, roll: 0, launch: 0,
       });
@@ -1760,7 +1760,7 @@ class Race {
       else this.stepAI(c, dt);
     }
     if (this.phase !== 'lights') { if (!guest) this.collide(dt); if (!guest) for (const c of this.cars) this.updateWheels(c,dt); }
-    for (const c of this.cars) this.progress(c);
+    for (const c of this.cars) {if(this.phase==='race'&&!c.finished&&(!guest||c.local))this.measure(c,dt);this.progress(c);}
     this.order();
     if (!guest) this.checkEnd();
   }
@@ -2097,6 +2097,26 @@ class Race {
     }
   }
 
+  measure(c,dt) {
+    const now=this.raceTime,L=this.track.L,v=Math.max(0,c.v)*3.6;
+    let t=c.telemetry;
+    if(!t){c.telemetry={prevV:v,prevTotal:c.total,prevTime:now,prevFuel:c.fuel,sectorTime:null,sectors:[0,0,0],best:[0,0,0],launch:v<2?now:null,accel:[0,0,0],braking:null,brakeDistance:0,brakeFrom:0,lapFuel:0,used:0,recovered:0,last:null,top:v};return;}
+    t.top=Math.max(t.top,v);
+    if(v<2&&t.prevV>=2){t.launch=now;t.accel=[0,0,0];}
+    if(t.launch!==null)for(let i=0;i<3;i++){const target=(i+1)*100;if(!t.accel[i]&&t.prevV<target&&v>=target)t.accel[i]=Math.max(0.001,t.prevTime+(now-t.prevTime)*(target-t.prevV)/(v-t.prevV)-t.launch);}
+    if(c.brake>0.5&&t.prevV>=100&&!t.braking)t.braking={from:t.prevV,distance:0};
+    if(t.braking){t.braking.distance+=(v+t.prevV)/7.2*dt;if(v<5){t.brakeDistance=t.braking.distance;t.brakeFrom=t.braking.from;t.braking=null;}else if(c.brake<0.1)t.braking=null;}
+    t.lapFuel+=Math.max(0,t.prevFuel-c.fuel);t.used+=Math.max(0,c.electricKW)*dt/1000;t.recovered+=Math.max(0,-c.electricKW)*dt/1000;
+    const a=Math.floor(t.prevTotal/(L/3)),b=Math.floor(c.total/(L/3));
+    if(b>a&&b-a===1&&c.total>t.prevTotal&&b>=0){
+      const cross=t.prevTime+(now-t.prevTime)*(b*L/3-t.prevTotal)/(c.total-t.prevTotal);
+      const idx=(b+2)%3;
+      if(t.sectorTime!==null){const elapsed=cross-t.sectorTime;if(elapsed>0){t.sectors[idx]=elapsed;if(!t.best[idx]||elapsed<t.best[idx])t.best[idx]=elapsed;if(!this.sectorBest[idx]||elapsed<this.sectorBest[idx])this.sectorBest[idx]=elapsed;}}
+      if(b%3===0){if(b>0)t.last={fuel:t.lapFuel,used:t.used,recovered:t.recovered,sectors:t.sectors.slice()};t.lapFuel=0;t.used=0;t.recovered=0;t.sectors=[0,0,0];}
+      t.sectorTime=cross;
+    }
+    t.prevV=v;t.prevTotal=c.total;t.prevTime=now;t.prevFuel=c.fuel;
+  }
   progress(c) {
     const T = this.track;
     c.spin = (c.spin + (c.v / 0.36) * (1 / 120)) % (TAU * 100);
@@ -2494,7 +2514,7 @@ const HUD = (() => {
 <div class="card times"><div class="cur">0.000</div><div class="row"><span>прошлый</span><b class="last">—</b></div><div class="row"><span>лучший</span><b class="best">—</b></div></div>
 <div class="card drive"><div class="speed"><b>0</b><span>км/ч</span></div><div class="gear">N</div>
 <div class="bars"><label>ERS</label><i class="ers"><u></u></i><label>OVERTAKE</label><i class="otb"><u></u></i></div>
-<div class="condition" style="font-size:11px;margin:5px 0"></div><div class="flags"><span class="f-sm">ПРЯМОЙ РЕЖИМ</span><span class="f-ot">OVERTAKE</span><span class="f-bst">BOOST</span><span class="f-slip">СЛИПСТРИМ</span></div></div>
+<div class="telemetry" style="font-size:10px;line-height:1.3;margin:4px 0"></div><div class="condition" style="font-size:11px;margin:5px 0"></div><div class="flags"><span class="f-sm">ПРЯМОЙ РЕЖИМ</span><span class="f-ot">OVERTAKE</span><span class="f-bst">BOOST</span><span class="f-slip">СЛИПСТРИМ</span></div></div>
 <canvas class="map" width="240" height="240"></canvas><div class="radio"></div><div class="banner"></div>`;
       p.querySelector('.who').textContent = car.driver.name + ' · ' + car.team.name;
       root().appendChild(p);
@@ -2544,6 +2564,7 @@ const HUD = (() => {
       txt(p.speed, String(Math.round(Math.abs(c.v) * 3.6)));
       txt(p.gear, c.gear < 0 ? 'R' : c.gear === 0 ? 'N' : String(c.gear));
       txt(p.el.querySelector('.condition'), 'Повреждения '+Math.round(c.damage*100)+'% · '+['Soft','Medium','Hard'][c.compound]+' '+Math.round(c.wear*100)+'% · Шины '+Math.round(c.tyreTemp)+'°C · Тормоза '+Math.round(c.brakeTemp)+'°C · Топливо '+c.fuel.toFixed(1)+' кг'+(c.locked>0.1?' · LOCK':'')+' · ДВС '+Math.round(c.engineTemp)+'°C · MGU-K '+Math.round(c.electricKW)+' кВт · '+['SAVE','BAL','ATTACK'][c.energyMode]+' | '+c.wheels.map((w,i)=>['FL','FR','RL','RR'][i]+': '+Math.round(w.temp)+'°/'+Math.round(w.wear*100)+'%/'+Math.round(w.discTemp)+'°').join(' · '));
+      const t=c.telemetry;if(t){const fmt=x=>x?x.toFixed(2):'—';txt(p.el.querySelector('.telemetry'),'S1/S2/S3: '+t.sectors.map(fmt).join(' / ')+' · PB '+t.best.map(fmt).join('/')+' · ABS '+race.sectorBest.map(fmt).join('/')+' | 0–100/200/300: '+t.accel.map(fmt).join('/')+' с · Vmax '+Math.round(t.top)+' · Торможение '+(t.brakeDistance?Math.round(t.brakeFrom)+'–5: '+t.brakeDistance.toFixed(1)+' м':'—')+' | Круг: '+t.lapFuel.toFixed(2)+' кг / '+t.used.toFixed(2)+' МДж / +'+t.recovered.toFixed(2)+' МДж');}
       p.ers.style.width = (c.ers * 100).toFixed(0) + '%';
       p.ot.style.width = (c.otAllow * 100).toFixed(0) + '%';
       p.fsm.classList.toggle('on', c.sm); p.fot.classList.toggle('on', c.ot); p.fot.classList.toggle('ready', !c.ot && c.otAllow > 0);
