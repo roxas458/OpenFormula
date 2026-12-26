@@ -27,17 +27,17 @@ int main(int argc, char** argv) {
     init.type = bgfx::RendererType::Direct3D11;
     auto props = SDL_GetWindowProperties(window);
 #ifdef _WIN32
-    init.platformData.nwh = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+    init.swapChain.nwh = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
 #else
     SDL_Log("Native window integration currently supports Windows only");
     SDL_DestroyWindow(window); SDL_Quit(); return 3;
 #endif
     int w=0,h=0;
     SDL_GetWindowSizeInPixels(window,&w,&h);
-    init.resolution.width=std::max(w,1);
-    init.resolution.height=std::max(h,1);
-    init.resolution.reset=BGFX_RESET_VSYNC;
-    if (!init.platformData.nwh || !bgfx::init(init)) { SDL_DestroyWindow(window); SDL_Quit(); return 4; }
+    init.swapChain.width=std::max(w,1);
+    init.swapChain.height=std::max(h,1);
+    init.reset=BGFX_RESET_VSYNC;
+    if (!init.swapChain.nwh || !bgfx::init(init)) { SDL_DestroyWindow(window); SDL_Quit(); return 4; }
     bgfx::setViewClear(0,BGFX_CLEAR_COLOR|BGFX_CLEAR_DEPTH,0x151b26ff,1.0f,0);
     const char* basePath=SDL_GetBasePath();
     if(!basePath) {SDL_Log("Application base path unavailable");bgfx::shutdown();SDL_DestroyWindow(window);SDL_Quit();return 5;}
@@ -89,7 +89,11 @@ int main(int argc, char** argv) {
             if(event.type==SDL_EVENT_WINDOW_FOCUS_LOST) {input.clear();clock.reset();previous=player;resetFrame=true;}
             if(event.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
                 SDL_GetWindowSizeInPixels(window,&w,&h);
-                if(w>0&&h>0) bgfx::reset(w,h,BGFX_RESET_VSYNC);
+                if(w>0&&h>0) {
+                    init.swapChain.width=static_cast<uint32_t>(w);
+                    init.swapChain.height=static_cast<uint32_t>(h);
+                    bgfx::reset(init.reset,&init.swapChain);
+                }
             }
         }
         if(!running) break;
