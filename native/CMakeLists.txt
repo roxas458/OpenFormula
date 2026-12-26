@@ -30,7 +30,8 @@ set(BGFX_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(bgfx_cmake GIT_REPOSITORY https://github.com/bkaradzic/bgfx.cmake.git GIT_TAG bde764cb5c705241fb9cb1bab22cc9e7327e61cb GIT_SUBMODULES_RECURSE TRUE)
 FetchContent_MakeAvailable(SDL3 bgfx_cmake)
 add_executable(OpenFormula src/main.cpp)
-target_link_libraries(OpenFormula PRIVATE SDL3::SDL3 bgfx)
+# The scene uses bx math directly; inherit its headers and compile definitions.
+target_link_libraries(OpenFormula PRIVATE SDL3::SDL3 bgfx bx)
 install(TARGETS OpenFormula RUNTIME DESTINATION .)
 
 # Current bgfx.cmake fetches bgfx as a sibling dependency rather than
