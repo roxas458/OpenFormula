@@ -6,12 +6,20 @@ on:
     paths: ['native/**', '.github/workflows/native.yml']
   workflow_dispatch:
 jobs:
+  physics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S native -B build/physics -DOPENFORMULA_BUILD_CLIENT=OFF -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/physics --parallel
+      - run: ctest --test-dir build/physics --output-on-failure
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S native -B build/native -A x64
       - run: cmake --build build/native --config Release --parallel
+      - run: ctest --test-dir build/native -C Release --output-on-failure
       - run: cmake --install build/native --config Release --prefix dist/native
       - uses: actions/upload-artifact@v4
         with:

@@ -15,7 +15,7 @@ An independent, open-source Formula racing simulator in active development, with
 |---|---|---|
 | Runtime | JavaScript / WebGL 2.0 | C++20 / SDL3 / bgfx |
 | Platform | Web browser | Windows x64 (initial target) |
-| Status | Playable alpha | Early rendering prototype |
+| Status | Playable alpha | Experimental native driving prototype |
 | Multiplayer | Local split-screen and online | Planned |
 
 The native client is designed to run without Chromium, Electron, WebView2 or a browser.
@@ -33,7 +33,7 @@ Circuit layouts and physics are approximate and remain under development.
 
 ## Native engine
 
-The initial Windows prototype includes SDL3 window management, a bgfx Direct3D 11 rendering path, CMake shader compilation, camera and mesh code, sampled road geometry for all ten circuits and a simplified car mesh. Native compilation and visual validation are ongoing; this is not yet a playable native racing game.
+The initial Windows prototype includes SDL3 window management, a bgfx Direct3D 11 rendering path, CMake shader compilation, camera and mesh code, sampled road geometry for all ten circuits and a simplified car mesh. The native driving prototype adds a 120 Hz fixed-step simulation derived from the web physics, hybrid engine and eight-speed gearbox, dry tyre grip, load transfer, suspension, track-boundary collisions, keyboard/gamepad input and a chase camera. Windows compilation and visual validation are ongoing; race opponents, full race rules, track surroundings, weather, online play and web feature parity are not yet implemented.
 
 ### Build on Windows
 
@@ -45,7 +45,32 @@ cmake --build build/native --config Release --parallel
 cmake --install build/native --config Release --prefix dist/native
 ```
 
-Once a build succeeds, run OpenFormula.exe from dist/native with its shaders directory. Tab switches circuits; Escape exits. Successful CI builds publish a Windows x64 artifact.
+Once a build succeeds, run OpenFormula.exe from dist/native with its shaders directory. Successful CI builds publish a Windows x64 artifact.
+
+### Native prototype controls
+
+| Action | Keyboard | Gamepad |
+|---|---|---|
+| Accelerate / brake (hold brake at rest for reverse) | W / S or up/down arrows | RT / LT |
+| Steer | A / D or left/right arrows | Left stick |
+| ERS boost | Left Shift | South face button |
+| Shift down/up (manual) | Q / E | LB / RB |
+| Toggle manual gearbox | M | |
+| Change camera | C | |
+| Switch circuit / reset / quit | Tab / R / Esc | |
+
+The current dry-weather model uses the road edges as collision boundaries until runoff and walls are migrated. It retains the original ten centreline datasets. The simplified bolid mesh is not the final model.
+For a brief graphics/physics startup check on a Windows PC with Direct3D 11, run `OpenFormula.exe --smoke-test`.
+
+### Headless native tests
+
+```sh
+cmake -S native -B build/physics -DOPENFORMULA_BUILD_CLIENT=OFF
+cmake --build build/physics --config Release
+ctest --test-dir build/physics -C Release --output-on-failure
+```
+
+These tests require no GPU, SDL or bgfx and cover all imported circuits, steering, braking, gearbox, hybrid energy, tyre state, boundary impacts and fixed-step simulation.
 
 ## Repository layout
 
